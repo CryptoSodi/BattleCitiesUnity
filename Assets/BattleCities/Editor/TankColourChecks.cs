@@ -84,7 +84,7 @@ namespace BattleCities.Editor
                 Check(renderers.SelectMany(r=>r.sharedMaterials).Any(m=>m.name=="HeadlightLens"&&Same(m.color,BattleTankAppearance.Accent(state))),"NPC warning lens exists");
                 if(state.Tier==1||state.Tier==2||state.Drop)
                     Check(renderers.Where(r=>BattleTankAppearance.Part(r)==(state.Drop?"Hatch":"Barrel")).SelectMany(r=>r.sharedMaterials)
-                        .Any(m=>m.name=="BareSteel"&&Same(m.color,BattleTankAppearance.Accent(state))),"localised NPC trim accent exists");
+                        .Any(m=>(m.name=="BareSteel"||(state.Drop?m.name=="DarkMetal":m.name=="PrimaryPaint"))&&Same(m.color,BattleTankAppearance.Accent(state))),"localised NPC trim accent exists");
             }
             Models.Add(model);return model;
         }

@@ -8,22 +8,27 @@ namespace BattleCities
     // Presentation only: no physics, simulation RNG, or gameplay transforms are changed.
     public sealed class TankAnimation : MonoBehaviour
     {
-        Transform barrel;
+        Transform barrel, suspension;
         Transform[] wheels;
         float[] radii;
         SkinnedMeshRenderer[] tracks;
         Vector2 lastPosition;
         bool hasPosition;
-        float treadPhase;
-        Vector3 barrelHome;
+        float treadPhase, treadPitch = .1f;
+        Vector3 barrelHome, suspensionHome;
         float recoil, phase;
-        public void Initialize()
+        public void Initialize(float trackPitch = .1f, float wheelRadius = 0f)
         {
+            foreach(var animator in GetComponentsInChildren<Animator>(true))animator.enabled=false;
+            foreach(var clipPlayer in GetComponentsInChildren<Animation>(true))clipPlayer.enabled=false;
             var nodes=GetComponentsInChildren<Transform>(true);
             barrel=nodes.FirstOrDefault(t=>t.name=="BarrelPivot");
             if(barrel)barrelHome=barrel.localPosition;
+            suspension=nodes.FirstOrDefault(t=>t.name=="HullSuspension");
+            if(suspension)suspensionHome=suspension.localPosition;
+            treadPitch=Mathf.Max(.001f,trackPitch);
             wheels=nodes.Where(t=>t.name.StartsWith("WheelLeft")||t.name.StartsWith("WheelRight")).ToArray();
-            radii=wheels.Select(w=>{var mesh=w.GetComponent<MeshFilter>();return mesh?Mathf.Max(.01f,mesh.sharedMesh.bounds.extents.y):.12f;}).ToArray();
+            radii=wheels.Select(w=>{var mesh=w.GetComponent<MeshFilter>();return wheelRadius>0?wheelRadius:mesh&&mesh.sharedMesh?Mathf.Max(.01f,mesh.sharedMesh.bounds.extents.y):.12f;}).ToArray();
             tracks=GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(r=>r.sharedMesh.GetBlendShapeIndex("TreadAdvance")>=0).ToArray();
         }
         public void Fire(){recoil=1;}
@@ -31,7 +36,7 @@ namespace BattleCities
         {
             phase+=dt*(tank.Moving?22:0);recoil=Mathf.MoveTowards(recoil,0,dt*7);
             if(barrel)barrel.localPosition=barrelHome+Vector3.back*(.09f*recoil);
-            transform.localPosition=new Vector3(0,tank.Moving?Mathf.Sin(phase)*.009f:0,0);
+            if(suspension)suspension.localPosition=suspensionHome+new Vector3(0,tank.Moving?Mathf.Sin(phase)*.009f:0,0);
             var position=new Vector2(tank.X,tank.Y);
             float distance=hasPosition?Vector2.Distance(position,lastPosition)/64f:0;
             lastPosition=position;hasPosition=true;
@@ -42,7 +47,7 @@ namespace BattleCities
                 float localDistance=distance/Mathf.Max(.01f,transform.localScale.x);
                 if(tank.InQuicksand)localDistance/=Mathf.Max(.2f,tank.TerrainSpeedMultiplier);
                 for(int i=0;i<wheels.Length;i++)wheels[i].Rotate(Vector3.right,localDistance/radii[i]*Mathf.Rad2Deg,Space.Self);
-                treadPhase=Mathf.Repeat(treadPhase-localDistance/.1f,1);
+                treadPhase=Mathf.Repeat(treadPhase-localDistance/treadPitch,1);
                 foreach(var track in tracks)
                 {
                     int index=track.sharedMesh.GetBlendShapeIndex("TreadAdvance");

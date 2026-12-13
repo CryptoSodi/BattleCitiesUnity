@@ -57,7 +57,7 @@ namespace BattleCities
             {
                 // Fast-shell NPCs reuse the barrel's existing painted sleeve for a readable weapon accent.
                 // DarkMetal/BareSteel mechanics and all player barrels retain their authored treatment.
-                color=!tank.Player&&tank.Tier==2&&part=="Barrel"?Accent(tank):Primary(tank,simulation);return true;
+                color=!tank.Player&&(tank.Tier==1||tank.Tier==2)&&part=="Barrel"?Accent(tank):Primary(tank,simulation);return true;
             }
             if(material=="SecondaryArmor"){color=Secondary(tank,simulation);return true;}
             if(tank.Player)return false;
@@ -66,7 +66,7 @@ namespace BattleCities
                 // Existing lens geometry/emission only; the scene's spot lights remain unchanged.
                 color=Accent(tank);lens=true;return true;
             }
-            if(material=="AmberSignal" ||
+            if(material=="AmberSignal" || (tank.Drop&&part=="Hatch"&&material=="DarkMetal") ||
                 (material=="BareSteel" && ((tank.Drop&&part=="Hatch") || ((tank.Tier==1||tank.Tier==2)&&part=="Barrel"))))
             {color=Accent(tank);return true;}
             return false;

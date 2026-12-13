@@ -80,7 +80,7 @@ namespace BattleCities
         private float nextPendingPowerupRetry;
         private InputAction[] slots;
         public bool Paused {get=>paused;set{if(paused==value)return;paused=value;BlockControllerTransition();}}
-        private sealed class Actor { public GameObject Root,Model; public Transform Turret; public Transform[] Muzzles; public ParticleSystem Dust; public Light[] Lights; public int Tier,PaintIdentity; public bool Drop; public Color Color; public TankAnimation Animation; public TankShield Shield; public BattleTankDropperBlink DropperBlink; }
+        private sealed class Actor { public GameObject Root,Model; public Transform Turret; public Transform[] Muzzles; public ParticleSystem Dust; public Light[] Lights,RearLights; public int Tier,PaintIdentity; public bool Drop; public Color Color; public TankAnimation Animation; public TankVentSmoke Smoke; public TankShield Shield; public BattleTankDropperBlink DropperBlink; }
         private sealed class Part { public Mesh Mesh;public Material Material;public int Submesh;public Matrix4x4 Local; }
         private sealed class Batch { public Part Part;public Matrix4x4[] Matrices; }
 
@@ -311,7 +311,12 @@ namespace BattleCities
         {
             weather.Tick(paused?0:dt,Simulation.Width/64f,Simulation.Height/64f,sun,reflections);
             if(eagleTint)eagleTint.SetDarkness(weather.Darkness);if(rivalEagleTint)rivalEagleTint.SetDarkness(weather.Darkness);
-            foreach(var actor in actors.Values)foreach(var light in actor.Lights)light.intensity=Headlights?weather.Darkness*9:0;
+            foreach(var actor in actors.Values)
+            {
+                foreach(var light in actor.Lights)light.intensity=Headlights?weather.Darkness*9:0;
+                foreach(var light in actor.RearLights)if(light)light.intensity=Headlights?weather.Darkness*.5f:0;
+                if(actor.Smoke)actor.Smoke.SetLightLevel(1f-weather.Darkness);
+            }
         }
         private void UpdateCamera(float dt)
         {
@@ -371,7 +376,22 @@ namespace BattleCities
             var muzzleNodes=a.Model.GetComponentsInChildren<Transform>(true);
             a.Muzzles=muzzleNodes.Where(n=>n.name=="MuzzleLeft"||n.name=="MuzzleRight").ToArray();
             if(a.Muzzles.Length==0)a.Muzzles=muzzleNodes.Where(n=>n.name=="Muzzle").ToArray();
-            a.Lights=new Light[2];for(int i=0;i<2;i++){var l=new GameObject("Headlight",typeof(Light)).GetComponent<Light>();l.transform.SetParent(a.Model.transform);l.transform.localPosition=new Vector3(i==0?-.27f:.27f,.3f,.62f);l.transform.localRotation=Quaternion.Euler(12,0,0);l.type=LightType.Spot;l.range=6;l.spotAngle=55;l.innerSpotAngle=28;l.color=new Color(1,.92f,.65f);l.shadows=LightShadows.Soft;l.shadowStrength=1;l.shadowBias=.02f;l.shadowNormalBias=.1f;l.shadowNearPlane=.05f;a.Lights[i]=l;}
+            a.Lights=new Light[2];a.RearLights=new Light[2];
+            for(int i=0;i<2;i++)
+            {
+                string side=i==0?"Left":"Right";
+                var mount=muzzleNodes.FirstOrDefault(n=>n.name=="HeadlightMount"+side);
+                var l=new GameObject("Headlight",typeof(Light)).GetComponent<Light>();
+                l.transform.SetParent(mount?mount:a.Model.transform,false);
+                l.transform.localPosition=mount?Vector3.zero:new Vector3(i==0?-.27f:.27f,.3f,.62f);
+                l.transform.localRotation=Quaternion.Euler(12,0,0);l.type=LightType.Spot;l.range=6;l.spotAngle=55;l.innerSpotAngle=28;l.color=new Color(1,.92f,.65f);l.shadows=LightShadows.Soft;l.shadowStrength=1;l.shadowBias=.02f;l.shadowNormalBias=.1f;l.shadowNearPlane=.05f;a.Lights[i]=l;
+                var rearMount=muzzleNodes.FirstOrDefault(n=>n.name=="RearLightMount"+side);
+                if(rearMount)
+                {
+                    var rear=new GameObject("Rear light",typeof(Light)).GetComponent<Light>();
+                    rear.transform.SetParent(rearMount,false);rear.type=LightType.Point;rear.range=.7f;rear.color=new Color(1,.04f,.015f);rear.shadows=LightShadows.None;a.RearLights[i]=rear;
+                }
+            }
             var dustGo=new GameObject("Tank trail dust",typeof(ParticleSystem));dustGo.transform.SetParent(a.Root.transform);dustGo.transform.localPosition=new Vector3(0,.06f,-.52f);a.Dust=dustGo.GetComponent<ParticleSystem>();a.Dust.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
             var main=a.Dust.main;main.duration=2.5f;main.loop=true;main.startLifetime=new ParticleSystem.MinMaxCurve(.8f,1.4f);main.startSpeed=new ParticleSystem.MinMaxCurve(.03f,.12f);main.startSize=new ParticleSystem.MinMaxCurve(.24f,.5f);main.startRotation=new ParticleSystem.MinMaxCurve(-Mathf.PI,Mathf.PI);main.startColor=new ParticleSystem.MinMaxGradient(new Color(.67f,.53f,.34f,.46f),new Color(.82f,.72f,.52f,.34f));main.maxParticles=140;main.simulationSpace=ParticleSystemSimulationSpace.World;
             var shape=a.Dust.shape;shape.shapeType=ParticleSystemShapeType.Box;shape.scale=new Vector3(.78f,.05f,.24f);shape.randomDirectionAmount=.8f;
@@ -380,7 +400,7 @@ namespace BattleCities
             var noise=a.Dust.noise;noise.enabled=true;noise.strength=.16f;noise.frequency=.45f;noise.scrollSpeed=.18f;noise.damping=true;
             var color=a.Dust.colorOverLifetime;color.enabled=true;var gradient=new Gradient();gradient.SetKeys(new[]{new GradientColorKey(new Color(.88f,.78f,.58f),0),new GradientColorKey(new Color(.54f,.45f,.34f),1)},new[]{new GradientAlphaKey(0,0),new GradientAlphaKey(.58f,.08f),new GradientAlphaKey(.3f,.48f),new GradientAlphaKey(0,1)});color.color=gradient;
             var dustRenderer=a.Dust.GetComponent<ParticleSystemRenderer>();dustRenderer.sharedMaterial=particleMaterial;dustRenderer.renderMode=ParticleSystemRenderMode.Billboard;dustRenderer.sortingFudge=2;dustRenderer.maxParticleSize=.35f;
-            if(tvReplay)a.Dust.Pause();else a.Dust.Play();a.Animation=a.Model.AddComponent<TankAnimation>();a.Animation.Initialize();a.Shield=a.Root.AddComponent<TankShield>();return a;
+            if(tvReplay)a.Dust.Pause();else a.Dust.Play();a.Animation=a.Model.AddComponent<TankAnimation>();a.Animation.Initialize(t.Tier==0?.102f:.1f,model==SpeedEnemyModel?.194f:0f);a.Smoke=a.Model.AddComponent<TankVentSmoke>();a.Smoke.RefreshVents();a.Shield=a.Root.AddComponent<TankShield>();return a;
         }
         private void SyncActors(float dt)
         {
@@ -393,7 +413,7 @@ namespace BattleCities
                 a.Root.transform.position=IsOnline&&!NetworkMatch.Object.HasStateAuthority&&Vector3.Distance(a.Root.transform.position,targetPosition)<2?Vector3.Lerp(a.Root.transform.position,targetPosition,1-Mathf.Exp(-dt*24)):targetPosition;a.Model.transform.rotation=Quaternion.Slerp(a.Model.transform.rotation,Quaternion.Euler(0,(int)pose.Direction*90,0),1-Mathf.Exp(-dt*22));
                 if(a.Turret)a.Turret.rotation=Quaternion.Slerp(a.Turret.rotation,Quaternion.Euler(0,(int)pose.Aim*90,0),1-Mathf.Exp(-dt*16));
                 bool local=t==Simulation.Player;
-                a.Animation.Tick(t,dt);a.Shield.Tick(t.Shield,dt);
+                a.Animation.Tick(t,dt);a.Smoke.Tick(dt);a.Shield.Tick(t.Shield,dt);
                 a.DropperBlink?.Tick(Simulation.Tick*BattleSimulation.StepSeconds);
                 effects.HealthBar(World(pose.X,pose.Y,.4f)+gameCamera.transform.up*.64f,t.Health,t.MaxHealth,a.Color,gameCamera);
                 float charge=replayPlayer!=null&&t.Player?replayPlayer.ChargeProgress(Mathf.Max(0,t.Slot)):IsOnline&&t.Player&&t.Slot>=0&&t.Slot!=NetworkMatch.LocalSlot?

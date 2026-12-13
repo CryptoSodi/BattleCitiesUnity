@@ -36,6 +36,13 @@ namespace BattleCities.Editor
             }
             finally{EditorSceneManager.ClosePreviewScene(preview);}
             var scene=SceneManager.CreateScene("Hidden TV replay UI checks");SceneManager.MoveGameObjectToScene(clone,scene);
+            // This fixture can run from a gameplay scene, which has no menu EventSystem.
+            // Keep any existing one and let the fixture scene own its temporary replacement.
+            if(!EventSystem.current)
+            {
+                var events=new GameObject("TV replay fixture EventSystem",typeof(EventSystem));
+                SceneManager.MoveGameObjectToScene(events,scene);
+            }
             var menu=clone.GetComponent<MainMenuScene>();menu.enabled=false;
             var api=clone.GetComponent<MainMenuApiClient>();if(!api)api=clone.AddComponent<MainMenuApiClient>();
             api.ConfigureAutomaticRefresh(false);api.ConfigureGuestFallback(false);api.Configure("http://127.0.0.1:18763");
@@ -86,7 +93,10 @@ namespace BattleCities.Editor
                 var weather=game.GetComponent<BattleWeather>();float weatherAge=weather.PresentationAge;
                 yield return null;yield return null;
                 Check(weather.PresentationAge==weatherAge,"paused replay freezes the weather/effect presentation clock");
-                Check(typeof(BattleAnimations).GetField("pickupQuad",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(game.GetComponent<BattleAnimations>())!=null,"pickup icon is submitted to the replay camera instead of the live HUD");
+                var cube=game.GetComponentInChildren<BattlePickupCube>();
+                Check(cube&&cube.gameObject.activeInHierarchy&&cube.gameObject.layer==BattleGame.TvReplayLayer&&
+                    cube.GetComponentsInChildren<MeshRenderer>().Count(r=>r.name=="Power-up emblem"&&r.gameObject.layer==BattleGame.TvReplayLayer)==5,
+                    "recorded pickup uses the illustrated 3D cube on the isolated replay layer");
                 foreach(var size in new[]{new Vector2Int(1583,924),new Vector2Int(844,390),new Vector2Int(1240,1080)})
                 {
                     var platform=size.x==1583?MainMenuPlatform.Web:size.x==844?MainMenuPlatform.AndroidLandscape:MainMenuPlatform.Psg1;

@@ -20045,7 +20045,7 @@ MonoBehaviour:
   SteelModel: {fileID: 4016983517406289889, guid: bfc0314c099f066498c8962ce97cd5bf, type: 3}
   BushModel: {fileID: 3420633815697973274, guid: 5cd97f0d806aee243882070473f266c6, type: 3}
   EagleModel: {fileID: -7984845533184138375, guid: 1571f4a52d9b2b64c8b86da2085714b2, type: 3}
-  TankModel: {fileID: -8373590566324376937, guid: 0e8cdc8cc141ace46bc000bf66f9aa1e, type: 3}
+  TankModel: {fileID: 8771091787928289351, guid: 0e8cdc8cc141ace46bc000bf66f9aa1e, type: 3}
   PreviewMaterials:
   - {fileID: 2100000, guid: a6a13dcec791e4649a8bc26d9592d6ea, type: 2}
   - {fileID: 2100000, guid: fde57bea0800a4c4fb9ee82b2a4642b4, type: 2}
