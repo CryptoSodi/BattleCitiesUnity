@@ -216,7 +216,7 @@ namespace BattleCities
             }
             Shadows(eagle);cameraTarget=World(Simulation.Width/2,Simulation.Height/2);SyncActors(0);UpdateCamera(1);weather.Tick(0,Simulation.Width/64f,Simulation.Height/64f,sun,reflections);if(tvReplay)IsolateTvReplayVisuals();reflections.RenderProbe();
             lastSimulationFrameTime=Time.realtimeSinceStartupAsDouble;
-            BeginRecording(map);
+            BeginRecording(map,previousCampaign!=null&&replayArchive?.rankedStart==true?replayArchive:null);
         }
         public static Vector3 World(float x,float y,float height=0)=>new Vector3(x/64,height,-y/64);
         private void Cube(string name,Vector3 p,Vector3 scale,Material m)
@@ -276,7 +276,7 @@ namespace BattleCities
             if(!ending)
             {
             if(!tvReplay&&gameplayFocused){UpdateGamepadControls();
-            if(DevelopmentOverlays.Visible&&debug.WasPressedThisFrame()&&!IsReplaying)showDebug=!showDebug;
+            if(DevelopmentOverlays.Visible&&debug.WasPressedThisFrame()&&!IsReplaying&&!IsRankedMatch)showDebug=!showDebug;
             if(Multiplayer.BattleSession.Instance&&Multiplayer.BattleSession.Instance.Lobby.Visible)paused=true;
             UpdateDayNightShortcuts(dt);
             for(int i=0;i<slots.Length;i++)if(slots[i].WasPressedThisFrame()&&!paused&&!BlockCombat&&!TouchLobbyVisible)UsePowerupSlot(i);
@@ -606,6 +606,11 @@ namespace BattleCities
         private async void RollDrop(BattleSimulation current)
         {
             if(IsReplaying)return;
+            if(IsRankedMatch)
+            {
+                if(Simulation==current)QueueReplayEvent(new ReplayEvent{kind="pickup"});
+                return;
+            }
             if(BattleCities.UI.MainMenuApiClient.IsMagicBlock)
             {
                 if(IsOnline&&!NetworkMatch.Object.HasStateAuthority)return;
@@ -621,6 +626,7 @@ namespace BattleCities
         public void UsePowerupSlot(int index)
         {
             if(!ReplayReady||IsReplaying||index<0||index>=4||paused||showDebug||consumePending||!economy||!economy.Authenticated||economy.SlotCount(index)<=0||Simulation==null||!Simulation.CanAcceptPlayerFire||IsOnline&&(!NetworkMatch||string.IsNullOrEmpty(NetworkMatch.LocalPowerupMatchId)))return;
+            if(IsRankedMatch&&(string.IsNullOrEmpty(replayArchive.sessionId)||queuedInventoryTick==Simulation.Tick+1))return;
             consumePending=true;_ = ConsumePowerupSlot(index);
         }
         private async System.Threading.Tasks.Task ConsumePowerupSlot(int index)
@@ -628,7 +634,11 @@ namespace BattleCities
             var current=Simulation;var match=IsOnline?NetworkMatch:null;string matchId=match?match.LocalPowerupMatchId:null;
             try
             {
-                var result=await economy.ConsumeSlot(index,matchId);
+                string session=IsRankedMatch?replayArchive.sessionId:null;
+                int tick=current.Tick+1;
+                var result=await economy.ConsumeSlot(index,matchId,session,tick,
+                    ()=>this&&Simulation==current&&replayArchive?.sessionId==session&&!IsReplaying);
+                if(session!=null&&result!=null&&this&&Simulation==current)queuedInventoryTick=tick;
                 if(!this||result==null)return;
                 if(matchId==null){if(Simulation==current&&!IsReplaying)QueueReplayEvent(new ReplayEvent{kind="powerup",value=result.Type});return;}
                 await DeliverOnlinePowerup(match,result);
@@ -668,6 +678,7 @@ namespace BattleCities
 #if UNITY_EDITOR
             if(authoringPreview)return;
 #endif
+            BattleReplayService.RankedStatusChanged-=UpdateRankedFooter;
             if(resultsScreen)Destroy(resultsScreen.gameObject);RestoreTvReplayMasks();FinishRecording();hud.Dispose();input?.Dispose();if(particleMaterial&&particleMaterial.mainTexture)Destroy(particleMaterial.mainTexture);foreach(var m in ownedMaterials)if(m)Destroy(m);foreach(var m in ownedMeshes)if(m)Destroy(m);}
     }
 }

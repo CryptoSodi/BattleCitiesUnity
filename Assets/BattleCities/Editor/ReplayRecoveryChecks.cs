@@ -96,6 +96,61 @@ namespace BattleCities.Tests
                 Check(saved.matchId=="match-fixture"&&!saved.HasPendingUpload&&replayRequests==1&&matchRequests==2&&changed==1,"Recovery did not reuse the uploaded replay exactly once");
                 Check(saved.retryAfterUtcTicks==0&&saved.uploadAttempts==0,"Successful delivery did not clear retry state");
 
+                // A ranked request cannot silently accept an ordinary recording session.
+                bool waiting=true;
+                simulation=new BattleSimulation(ReplayJson.Copy(template.map),template.levelNumber);
+                recorder=new ReplayRecorder(simulation,template.map,"ranked-test");
+                var ranked=Archive(template);
+                ranked.sessionId=null;ranked.rankedStart=true;ranked.fuelRequestId=Guid.NewGuid().ToString("D");
+                service.EditorRequestOverride=(method,path,body,done)=>Response(()=>
+                {
+                    if(path=="/api/player"){done(200,Player(),null);return;}
+                    Check(path=="/api/replay-sessions"&&(string)body["fuelRequestId"]==ranked.fuelRequestId,"Missing fuel binding");
+                    var session=(JObject)body.DeepClone();
+                    session["id"]="urs-ranked";session["playerId"]=ranked.ownerId;session["status"]="active";
+                    session["seed"]=742;session["rankedStart"]=!waiting;session["rankedRulesVersion"]=2;
+                    done(201,new JObject {["ok"]=true,["session"]=session},null);
+                });
+                Drain(service.Prepare(recorder,ranked,()=>waiting,()=>{}),_=>
+                {Check(ranked.sessionId==null&&simulation.Tick==0,"Ranked request downgraded");waiting=false;});
+                Check(!waiting,"Ranked request did not pause on downgrade");
+                Drain(service.Prepare(recorder,ranked,()=>true,()=>{}));
+                Check(ranked.sessionId=="urs-ranked"&&recorder.Data.seed==742,"Ranked match did not receive its seed");
+                recorder.Finish("aborted");
+
+                ranked.replay.id=Guid.NewGuid().ToString("N");ranked.replayId="urp-ranked";ranked.matchId="mtc-ranked";
+                string ticket=Guid.NewGuid().ToString("D"),claim="drop-"+Guid.NewGuid().ToString("D");
+                int rolls=0,claims=0,checks=0;
+                service.EditorRequestOverride=(method,path,body,done)=>Response(()=>
+                {
+                    if(path=="/api/player"){done(200,Player(),null);return;}
+                    if(path=="/api/replays/unity/status?id=urp-ranked")
+                    {
+                        checks++;
+                        var tickets=new JArray();
+                        if(checks==2||checks==3)tickets.Add(new JObject{["requestId"]=ticket,["claimId"]=checks==3?claim:null});
+                        var item=new JObject {["id"]=ranked.replayId,["sessionId"]=ranked.sessionId,["matchId"]=ranked.matchId,
+                            ["rankedStart"]=true,["competitiveStatus"]=checks==1?"awaiting_review":"accepted",
+                            ["earnedDrops"]=tickets,["deliveredBatc"]=checks==4?100:0};
+                        done(200,new JObject {["ok"]=true,["item"]=item},null);return;
+                    }
+                    if(path=="/api/economy/drops/roll")
+                    {
+                        Check(checks==2&&(string)body["requestId"]==ticket,"Duplicate or premature draw");
+                        rolls++;done(200,new JObject {["eligible"]=true,["claimId"]=claim},null);return;
+                    }
+                    Check(path=="/api/economy/drops/claim"&&(string)body["claimId"]==claim,"Wrong ticket claim");
+                    claims++;done(claims==1?202:200,new JObject {["delivered"]=claims==2},null);
+                });
+                for(int i=0;i<4;i++)
+                {
+                    Check(ranked.HasPendingUpload,"Lost pending ranked settlement");
+                    ranked.retryAfterUtcTicks=0;service.Upload(ranked);
+                    ranked=BattleReplayStore.Load(ranked.replay.id);
+                    Check(ranked.fuelRequestId==null,"Fuel receipt leaked into archive");
+                }
+                Check(rolls==1&&claims==2&&!ranked.HasPendingUpload&&ranked.uploadStatus.Contains("100 BATC delivered"),"Ranked delivery did not recover");
+
                 int deniedRequests=0;
                 var other=Archive(template);other.replay.id=Guid.NewGuid().ToString("N");
                 service.EditorRequestOverride=(method,path,body,done)=>Response(()=>

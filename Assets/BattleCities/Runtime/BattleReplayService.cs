@@ -25,6 +25,7 @@ namespace BattleCities
         private readonly HashSet<string> uploading=new HashSet<string>();
         private float retryAt;
         public static event Action ResultsChanged;
+        public static event Action<ReplayArchive> RankedStatusChanged;
 #if UNITY_EDITOR
         public Func<string,string,JObject,Action<long,JObject,string>,IEnumerator> EditorRequestOverride;
         public Action<IEnumerator> EditorStartRoutineOverride;
@@ -48,7 +49,7 @@ namespace BattleCities
         }
         private static void ReleaseApi(MainMenuApiClient api)
         {if(api){if(Application.isPlaying)Destroy(api.gameObject);else DestroyImmediate(api.gameObject);}}
-        private static bool Transient(long code)=>code==0||code==408||code==429||code>=500;
+        private static bool Transient(long code)=>code==0||code==408||code==425||code==429||code>=500;
         private static string Failure(long code,string error,string fallback)
         {return (string.IsNullOrWhiteSpace(error)?fallback:error)+(code>0?" (HTTP "+code+")":"");}
         private IEnumerator PrepareRequest(MainMenuApiClient api,string method,string path,JObject body,ReplayArchive archive,bool walletRequired,Func<bool> current,Action<long,JObject,string> completed,Action<string> attention)
@@ -61,7 +62,8 @@ namespace BattleCities
                 if(!current())yield break;
                 attempt=Math.Min(attempt+1,10);
                 if(!Transient(status)||!walletRequired&&attempt>=3){completed(status,response,error);yield break;}
-                archive.uploadStatus="Reconnecting before battle; "+Failure(status,error,"Score service unavailable")+". You can return to the menu.";
+                archive.uploadStatus=status==425?"Verifying your previous stage. You can return to the menu.":
+                    "Reconnecting before battle; "+Failure(status,error,"Score service unavailable")+". You can return to the menu.";
                 attention?.Invoke(archive.uploadStatus);
                 // A charged wallet match must not start without its server seed.
                 yield return new WaitForSecondsRealtime(Math.Min(10,attempt));
@@ -80,18 +82,23 @@ namespace BattleCities
                 if(session["playerId"]!=null&&Text(session["playerId"])!=archive.ownerId)
                 {failure="Server session belongs to a different account";return false;}
                 var r=recorder.Data;
+                if(archive.rankedStart&&((bool?)session["rankedStart"]!=true||Text(session["status"])!="active"||
+                    (int?)session["rankedRulesVersion"]!=2||Text(session["previousSessionId"])!=archive.previousSessionId||
+                    Text(session["playerId"])!=archive.ownerId||Text(session["buildVersion"])!=r.buildVersion))
+                {failure="Ranked start was not confirmed";return false;}
+                if(!archive.rankedStart&&(bool?)session["rankedStart"]==true)return false;
                 if(Text(session["simulationVersion"])!=r.simulationVersion||Text(session["levelHash"])!=r.levelHash||
                     Text(session["configHash"])!=r.configHash||Text(session["mode"])!=r.mode||(int?)session["levelNumber"]!=r.levelNumber||
                     (int?)session["tickRate"]!=60||!uint.TryParse((string)session["seed"],out uint seed)||seed==0)
                 {failure="Server session does not match this battle";return false;}
                 var id=Text(session["id"]);if(string.IsNullOrEmpty(id)||!id.StartsWith("urs-",StringComparison.Ordinal))return false;
-                recorder.Reseed(seed);archive.sessionId=id;archive.uploadStatus="Recording for review";return true;
+                recorder.Reseed(seed);archive.sessionId=id;archive.uploadStatus=archive.rankedStart?"Ranked recording • verified inventory":"Recording for review";return true;
             }
             catch(Exception){return false;}
         }
         public IEnumerator Prepare(ReplayRecorder recorder,ReplayArchive archive,Func<bool> current,Action done,Action<string> attention=null)
         {
-            MainMenuApiClient api=null;bool walletRequired=archive.ownerProvider=="wallet";
+            MainMenuApiClient api=null;bool walletRequired=archive.rankedStart||archive.ownerProvider=="wallet";
             string expectedOwner=archive.ownerId;
             try
             {
@@ -123,6 +130,18 @@ namespace BattleCities
                 var r=recorder.Data;
                 var body=new JObject { ["simulationVersion"]=r.simulationVersion,["buildVersion"]=r.buildVersion,["levelNumber"]=r.levelNumber,
                     ["levelHash"]=r.levelHash,["configHash"]=r.configHash,["tickRate"]=60,["mode"]=r.mode };
+                if(archive.rankedStart)
+                {
+                    if(!string.IsNullOrEmpty(archive.previousSessionId))
+                        body["previousSessionId"]=archive.previousSessionId;
+                    else if(!Guid.TryParseExact(archive.fuelRequestId,"D",out _))
+                    {
+                        archive.uploadStatus="Ranked fuel receipt missing. Return to the menu.";
+                        attention?.Invoke(archive.uploadStatus);
+                        yield return AwaitPreparationExit(current);yield break;
+                    }
+                    else body["fuelRequestId"]=archive.fuelRequestId;
+                }
                 JObject response=null;
                 yield return PrepareRequest(api,"POST","/api/replay-sessions",body,archive,walletRequired,current,(code,json,error)=>{status=code;failure=error;if(code>=200&&code<300&&error==null)response=json;},attention);
                 if(!current())yield break;
@@ -222,15 +241,77 @@ namespace BattleCities
                     }
                     else UploadFailure(archive,status,failure,"Score submission failed");
                 }
+                if(archive.NeedsRankedStatus)yield return RankedStatus(api,archive);
                 if(!archive.HasPendingUpload){archive.uploadAttempts=0;archive.retryAfterUtcTicks=0;}
             }
             finally
             {
                 ReleaseApi(api);uploading.Remove(archive.replay.id);Persist(archive);
+                if(archive.rankedStart)RankedStatusChanged?.Invoke(archive);
             }
         }
+        private IEnumerator RankedStatus(MainMenuApiClient api,ReplayArchive archive)
+        {
+            JObject item=null;
+            yield return api.Request("GET","/api/replays/unity/status?id="+Uri.EscapeDataString(archive.replayId),null,
+                (code,json,error)=>{if(code==200&&string.IsNullOrEmpty(error)&&(bool?)json?["ok"]==true)item=json["item"] as JObject;});
+            if(item==null||Text(item["id"])!=archive.replayId||Text(item["sessionId"])!=archive.sessionId||
+                Text(item["matchId"])!=archive.matchId||(bool?)item["rankedStart"]!=true)
+            {archive.uploadStatus="Ranked status unavailable. Retrying.";yield break;}
+            archive.verificationStatus=Text(item["verificationStatus"])??"pending";
+            switch(Text(item["competitiveStatus"]))
+            {
+                case "rejected":archive.rankedLabel="RANKED • REJECTED";archive.uploadStatus="Ranked match rejected";archive.rankedComplete=true;yield break;
+                case "held":archive.rankedLabel="RANKED • ON HOLD";archive.uploadStatus="Ranked match held for review";yield break;
+                case "awaiting_review":archive.rankedLabel="VERIFIED • IN REVIEW";archive.uploadStatus="Replay verified • awaiting review";yield break;
+                case "accepted":break;
+                default:archive.uploadStatus="Verifying ranked match";yield break;
+            }
+            if(!(item["earnedDrops"] is JArray tickets))yield break;
+            int delivered=(int?)item["deliveredBatc"]??0;
+            archive.uploadStatus="Ranked match approved"+(delivered>0?" • "+delivered+" BATC delivered":"");
+            archive.rankedLabel=delivered>0?"RANKED • +"+delivered+" BATC":"RANKED • APPROVED";
+            if((bool?)item["dropsPaused"]==true){archive.uploadStatus+=" • rewards paused";yield break;}
+            if(tickets.Count==0)
+            {
+                if((int?)item["expiredDrops"]>0)archive.uploadStatus+=" • expired draws";
+                archive.rankedComplete=true;
+                ResultsChanged?.Invoke();
+                yield break;
+            }
+            // Status returns the same ticket or its existing claim after any disconnect.
+            // No ticket or wallet credential is written into a playable recording.
+            archive.uploadStatus+=" • checking BATC drops";
+            archive.rankedLabel="RANKED • BATC CHECK";
+            foreach(var ticket in tickets)
+            {
+                string id=Text(ticket["requestId"]),claim=Text(ticket["claimId"]);
+                if(!Guid.TryParseExact(id,"D",out _))yield break;
+                if(string.IsNullOrEmpty(claim))
+                {
+                    JObject roll=null;
+                    var request=new JObject {["requestId"]=id,["levelNumber"]=archive.replay.levelNumber,["powerupRosterVersion"]=1};
+                    yield return api.Request("POST","/api/economy/drops/roll",request,
+                        (code,json,error)=>{if(code==200&&string.IsNullOrEmpty(error))roll=json;});
+                    if(roll==null)yield break;
+                    if((bool?)roll["eligible"]!=true)continue;
+                    claim=Text(roll["claimId"]);
+                }
+                if(claim==null||!claim.StartsWith("drop-",StringComparison.Ordinal)||!Guid.TryParseExact(claim.Substring(5),"D",out _))yield break;
+                bool confirmed=false;
+                yield return api.Request("POST","/api/economy/drops/claim",new JObject {["claimId"]=claim},
+                    (code,json,error)=>confirmed=code==200&&string.IsNullOrEmpty(error)&&(bool?)json?["delivered"]==true);
+                if(!confirmed){archive.rankedLabel="RANKED • BATC PENDING";archive.uploadStatus="Ranked match approved • BATC delivery pending";yield break;}
+            }
+            // Refresh totals from durable server state, including zero-value draws.
+            archive.retryAfterUtcTicks=DateTime.UtcNow.AddSeconds(10).Ticks;
+        }
         public void RetryPending()
-        {foreach(var archive in BattleReplayStore.List())Upload(archive);}
+        {
+            var archives=BattleReplayStore.List();
+            archives.Sort((a,b)=>a.retryAfterUtcTicks.CompareTo(b.retryAfterUtcTicks));
+            foreach(var archive in archives)Upload(archive);
+        }
         public void DownloadRecent(string url,Action<string> completed)=>StartCoroutine(DownloadRoutine(url,completed));
         private IEnumerator DownloadRoutine(string url,Action<string> completed)
         {
@@ -254,6 +335,7 @@ namespace BattleCities
                         var replay=ReplayJson.Read(item["replay"].ToString());
                         var archive=BattleReplayStore.Load(replay.id)??new ReplayArchive {replay=replay};
                         archive.apiUrl=url;archive.ownerId=owner;archive.replayId=id;archive.sessionId=(string)item["sessionId"];
+                        archive.rankedStart=(bool?)item["rankedStart"]==true;
                         archive.verificationStatus=(string)item["verificationStatus"]??"pending";archive.uploadStatus="Uploaded; "+archive.verificationStatus;
                         BattleReplayStore.Save(archive);saved++;
                     }

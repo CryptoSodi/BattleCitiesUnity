@@ -48,11 +48,24 @@ namespace BattleCities
             string name = PlayerPrefs.GetString("battlecities.playerName", PlayerPrefs.GetString("battlecities.guestName", "GUEST PLAYER"));
             int high = PlayerPrefs.GetInt(BattlePreparation.OwnerProvider == "guest" ? "battlecities.guestHighScore" : "battlecities.highScore", 0);
             resultsScreen.Show(BattleResultsData.Capture(Simulation, name, high), ContinueResults, LeaveResults);
+            if (IsRankedMatch)
+            {
+                BattleReplayService.RankedStatusChanged += UpdateRankedFooter;
+                UpdateRankedFooter(replayArchive);
+            }
             return true;
+        }
+
+        void UpdateRankedFooter(ReplayArchive archive)
+        {
+            if (!ResultsVisible || leavingResults || archive.replay.id != replayArchive?.replay.id) return;
+            resultsScreen.SetStatus(archive.uploadStopped || !archive.NeedsMatchSubmission
+                ? "UNRANKED" : archive.rankedLabel ?? "RANKED • PENDING");
         }
 
         void CloseResults()
         {
+            BattleReplayService.RankedStatusChanged -= UpdateRankedFooter;
             if (resultsScreen) resultsScreen.Hide();
             if (endTransition) endTransition.Hide();
             reportedSimulation = null;

@@ -16,14 +16,20 @@ namespace BattleCities.Core
         {
             if(previous==null||!previous.Won||previous.Lost||previous.Stage+1!=Stage||previous.IsPvp||previous.Mode!=Mode||Tick!=0)
                 throw new InvalidOperationException("Campaign continuation requires the next stage of a won run.");
+            SetCampaignStart(previous.CampaignEndState());
+        }
+        public CampaignTankState[] CampaignEndState()
+        {
+            if(!Won||Lost||IsPvp)throw new InvalidOperationException("Only won campaign stages can carry state.");
+            var previous=this;
             var slots=IsMultiplayer?Enumerable.Range(0,MaxPlayers).Where(slot=>previous.Participants[slot].Connected).ToArray():new[]{-1};
-            SetCampaignStart(slots.Select(slot=>{
+            return slots.Select(slot=>{
                 var tank=previous.Tanks.FirstOrDefault(t=>t.Player&&t.Alive&&t.Slot==slot);
                 return new CampaignTankState{slot=slot,lives=slot<0?previous.Lives:previous.Participants[slot].Lives,
                     startingTier=slot<0?previous.SelectedTankTier:previous.Participants[slot].TankTier,
                     tier=tank?.Tier??(slot<0?previous.SelectedTankTier:previous.Participants[slot].TankTier),
                     health=tank?.Health??0,upgrades=tank?.UpgradeLevel??0,speedBoost=tank?.SpeedBoost??0,rapidFire=tank?.RapidFire??0};
-            }).ToArray());
+            }).ToArray();
         }
         void SetCampaignStart(CampaignTankState[] states)
         {

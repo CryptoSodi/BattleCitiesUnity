@@ -61,6 +61,25 @@ namespace BattleCities.Core
         public ReplayResult claimedResult;
     }
 
+    // Ranked content is versioned independently of inspector defaults and campaign saves.
+    public static class RankedRules
+    {
+        public static void Configure(BattleSimulation simulation)
+        {
+            var config=simulation.ReplayConfiguration();
+            if(simulation.Tick!=0||simulation.IsMultiplayer)
+                throw new InvalidOperationException("Ranked play requires a solo match at tick zero.");
+            config.normalReload=.5f;
+            config.upgradedReload=.35f;
+            config.landDrone=new LandDroneConfig();
+            simulation.ApplyReplayConfiguration(config);
+            simulation.ConfigureTurrets(192f,1,1.2f,4.033333f,.18f,31.93534f,4,3.033333f);
+        }
+
+        // A v1 replay contains releases, not the stream of button-down samples.
+        public static bool ChargePossible(int tick,int lastShot) => tick-lastShot>=60;
+    }
+
     public static class ReplayJson
     {
         private sealed class StateFields : DefaultContractResolver

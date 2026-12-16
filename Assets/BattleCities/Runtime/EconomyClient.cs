@@ -64,7 +64,7 @@ namespace BattleCities
         public async Task Refresh()
         {
             Authenticated=false;account=new JObject();
-            try {var r=await Api("/api/economy/account");if(r.Code>=200&&r.Code<300&&(bool?)r.Body["authenticated"]==true&&r.Body["account"] is JObject a){account=a;Authenticated=true;Status="Economy connected";foreach(var id in Pending())_=Claim(id);}else Status="Sign in through the host app to use inventory";}
+            try {var r=await Api("/api/economy/account");if(r.Code>=200&&r.Code<300&&(bool?)r.Body["authenticated"]==true&&r.Body["account"] is JObject a){account=a;Authenticated=true;Status="Economy connected";if(Application.isPlaying)foreach(var id in Pending())_=Claim(id);}else Status="Sign in through the host app to use inventory";}
             catch {Status="Economy unavailable";}
         }
         private string Item(int i)=>i>=0&&i<4?(string)account["loadout"]?[slots[i]]:null;
@@ -102,7 +102,7 @@ namespace BattleCities
             }catch{}
             return false;
         }
-        public async Task<Consumption> ConsumeSlot(int index,string matchId=null)
+        public async Task<Consumption> ConsumeSlot(int index,string matchId=null,string rankedSessionId=null,int tick=0,Func<bool> current=null)
         {
             string item=Item(index);if(!Authenticated||item==null||!Types.TryGetValue(item,out string type))return null;
             string playerId=(string)account["playerId"];
@@ -112,13 +112,35 @@ namespace BattleCities
                 try{var support=await Api("/api/economy/powerups/redeem");if(support.Code!=200||(bool?)support.Body["ok"]!=true||(int?)support.Body["version"]!=1){Status="Multiplayer power-ups unavailable";return null;}}
                 catch{Status="Multiplayer power-ups unavailable";return null;}
             }
-            string requestKey=item+"|"+(matchId??"");
+            if(rankedSessionId!=null&&(matchId!=null||tick<1||!rankedSessionId.StartsWith("urs-",StringComparison.Ordinal)))return null;
+            string requestKey=item+"|"+(rankedSessionId!=null?rankedSessionId+"|"+tick:matchId??"");
             if(!uncertain.TryGetValue(requestKey,out var id)){id=Guid.NewGuid().ToString();uncertain[requestKey]=id;}
             if(matchId!=null)SaveOnlinePending(new Consumption{Type=type,Item=item,PlayerId=playerId,RequestId=id,MatchId=matchId});
             try
             {
                 var payload=new JObject{{"itemId",item},{"powerupType",type},{"requestId",id}};if(matchId!=null)payload["matchId"]=matchId;
-                var r=await Api("/api/economy/powerups/consume",payload);
+                Response r;
+                if(rankedSessionId==null)r=await Api("/api/economy/powerups/consume",payload);
+                else
+                {
+                    var use=new JObject {["sessionId"]=rankedSessionId,["tick"]=tick,["slot"]=index};
+                    payload["rankedUse"]=use;
+                    // Keep gameplay paused through an ambiguous response. Use
+                    // the same receipt until the server confirms or denies it.
+                    int delay=500;
+                    for(;;)
+                    {
+                        if(!this||current?.Invoke()==false)return null;
+                        try{r=await Api("/api/economy/powerups/consume",payload);}
+                        catch{r=null;}
+                        if(r!=null&&r.Code>0&&r.Code<500&&r.Code!=408&&r.Code!=429)break;
+                        Status="Reconnecting to confirm ranked power-up";
+                        await Task.Delay(delay);delay=Math.Min(5000,delay*2);
+                    }
+                    if(current?.Invoke()==false)return null;
+                    if(r.Code==200&&(!JToken.DeepEquals(use,r.Body["rankedUse"])||(string)r.Body["requestId"]!=id||
+                        (string)r.Body["account"]?["playerId"]!=playerId))return null;
+                }
                 if(r.Body["account"] is JObject a)account=a;
                 if(r.Code>=500){Status="Consumption uncertain; retry the same slot";return null;}
                 if(r.Code>=200&&r.Code<300&&(bool?)r.Body["ok"]==true&&(string)r.Body["powerupType"]==type){uncertain.Remove(requestKey);Status="Economy connected";return new Consumption{Type=type,Item=item,PlayerId=playerId,RequestId=id,MatchId=matchId};}
