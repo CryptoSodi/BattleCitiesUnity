@@ -63,7 +63,7 @@ namespace BattleCities.Multiplayer
         {
             get
             {
-                int mask=0;
+                int mask=PilotMask;
                 for(int i=0;i<4;i++)if(Players[i]!=PlayerRef.None)mask|=1<<i;
                 return mask;
             }
@@ -91,6 +91,8 @@ namespace BattleCities.Multiplayer
                     Map=BattleSession.Instance.SelectedMap;
 #endif
                     Mode=BattleSession.Instance.SelectedMode;Round=1;
+                    if (Mode == BattleMode.TeamBattle && BattleSession.Instance.QuickMatching)
+                        PilotSeed = Guid.NewGuid().ToByteArray()[0] % Callsigns.Length;
                 }
             }
             BindGame();
@@ -158,7 +160,8 @@ namespace BattleCities.Multiplayer
             advanceStageRequested=false;
             if(rematchRequested)
             {
-                rematchRequested=false;quickStartAt=-1;Round++;EventSequence=0;BindGame();Runner.SessionInfo.IsOpen=true;
+                rematchRequested=false;quickStartAt=-1;Round++;EventSequence=0;PilotRun=default;
+                BindGame();if(Runner.SessionInfo.IsValid)Runner.SessionInfo.IsOpen=true;
             }
             if(!Game.ReplayReady)return;
             UpdateMembership();
@@ -167,6 +170,12 @@ namespace BattleCities.Multiplayer
             commands.Clear();
             for(int slot=0;slot<4;slot++)
             {
+                if (IsPilot(slot))
+                {
+                    Simulation.SetParticipant(slot,true);
+                    commands[slot]=Simulation.PilotCommand(slot);
+                    continue;
+                }
                 if(Players[slot]==PlayerRef.None){chargeSeconds[slot]=0;ChargeProgress.Set(slot,0);continue;}
                 Simulation.SetParticipant(slot,true);
                 if(!Runner.TryGetInputForPlayer<BattleNetworkInput>(Players[slot],out var input)){chargeSeconds[slot]=0;ChargeProgress.Set(slot,0);continue;}
@@ -186,19 +195,24 @@ namespace BattleCities.Multiplayer
             }
             if(BattleSession.Instance.QuickMatching&&!Simulation.MatchStarted)
             {
-                if(PlayerCount<RequiredPlayers)quickStartAt=-1;
+                if(OccupiedCount<RequiredPlayers)quickStartAt=-1;
                 else
                 {
                     if(quickStartAt<0)quickStartAt=Time.realtimeSinceStartup+5;
-                    if(PlayerCount>=4||Time.realtimeSinceStartup>=quickStartAt)beginRequested=true;
+                    if(OccupiedCount>=4||Time.realtimeSinceStartup>=quickStartAt)beginRequested=true;
                 }
             }
             if(beginRequested&&Enumerable.Range(0,4).All(i=>Players[i]==PlayerRef.None||inputInitialized[i]))
             {
                 beginRequested=false;
-                if(PlayerCount>=RequiredPlayers){Simulation.BeginMatch();Runner.SessionInfo.IsOpen=true;Runner.SessionInfo.IsVisible=false;}
+                if(OccupiedCount>=RequiredPlayers)
+                {
+                    Simulation.BeginMatch();
+                    if (Runner.SessionInfo.IsValid) { Runner.SessionInfo.IsOpen=true;Runner.SessionInfo.IsVisible=false; }
+                }
             }
             Game.StepOnlineRecorded(commands);
+            RecordPilots();
             Publish();
             UpdateRecoverySnapshot();
         }

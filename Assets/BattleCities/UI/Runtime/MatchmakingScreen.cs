@@ -1,5 +1,6 @@
 using System;
 using BattleCities.Core;
+using BattleCities.Multiplayer;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -24,6 +25,7 @@ namespace BattleCities.UI
         readonly ArcadeTextStyles styles;
         readonly bool pair;
         readonly string objective;
+        int lastPilots, lastSeed, lastCountdown;
         int firstOpen, lastSecond = -1, lastMask = -1, lastLocal = -1;
         float since;
         public Phase State { get; private set; }
@@ -151,7 +153,9 @@ namespace BattleCities.UI
             }
         }
 
-        public void Render(Phase phase, int mask, int local)
+        public void Render(Phase phase, int mask, int local) => RenderRoom(phase, mask, local, 0, 0, 0);
+
+        public void RenderRoom(Phase phase, int mask, int local, int pilots, int seed, int countdown)
         {
             int seconds = Mathf.FloorToInt(Time.unscaledTime-since);
             if (seconds != lastSecond && (phase == Phase.Searching || phase == Phase.Connecting))
@@ -159,7 +163,7 @@ namespace BattleCities.UI
                 clock.text = $"{seconds/60:00}:{seconds%60:00}";
                 lastSecond = seconds;
             }
-            if (lastMask == mask && lastLocal == local && State == phase)
+            if (lastMask == mask && lastLocal == local && State == phase && lastPilots == pilots && lastSeed == seed && lastCountdown == countdown)
             {
                 if ((phase == Phase.Searching || phase == Phase.Connecting) && firstOpen < progress.Length && progress[firstOpen])
                     progress[firstOpen].color = Color.Lerp(new Color32(30,93,163,255), new Color32(57,196,248,255),
@@ -168,6 +172,9 @@ namespace BattleCities.UI
             }
             State = phase;
             lastMask = mask;
+            lastPilots = pilots;
+            lastSeed = seed;
+            lastCountdown = countdown;
             lastLocal = local;
             bool error = phase == Phase.Failed;
             bool locked = phase == Phase.Entering || phase == Phase.Cancelling;
@@ -188,14 +195,17 @@ namespace BattleCities.UI
                 seat.Badge.enabled=seat.Question.enabled=!occupied;
                 seat.Role.text = pair ? (i == 0 ? "PLAYER 1" : "PLAYER 2") :
                     i == 0 ? "YOU" : i == 1 ? "TEAMMATE" : "RIVAL " + (i-1);
-                seat.Status.text = occupied ? "READY" : error ? "OFFLINE" : i == 0 ? "JOINING" : "SEARCHING";
+                seat.Status.text = (pilots & (1 << slot)) != 0 ? BattleNetworkMatch.Callsign(seed, slot) : occupied ? "READY" : error ? "OFFLINE" : i == 0 ? "JOINING" : "SEARCHING";
                 seat.Status.color = occupied ? new Color32(0,116,63,255) : new Color32(73,94,119,255);
             }
             firstOpen = ready;
             for (int i = 0; i < capacity; i++)
                 progress[i].color = i < ready ? new Color32(255,207,43,255) : new Color32(30,93,163,255);
             count.text = error ? "Check your connection and try again." : $"{ready} / {capacity} PLAYERS READY";
-            hint.text = error ? "Loadout saved" : phase == Phase.Entering ? "Preparing the arena..." : objective;
+            hint.text = error ? "Loadout saved" :
+                countdown > 0 ? $"Computer pilot joins in {countdown}s" :
+                pilots != 0 ? "Computer pilots filled open seats" :
+                phase == Phase.Entering ? "Preparing the arena..." : objective;
             retry.gameObject.SetActive(error);
             cancel.interactable=!locked;
             cancelText.text=error?"BACK":locked?"PLEASE WAIT":"CANCEL";

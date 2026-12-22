@@ -1,0 +1,68 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using BattleCities.Core;
+using Newtonsoft.Json;
+using UnityEditor;
+using UnityEngine;
+
+namespace BattleCities.Multiplayer
+{
+    // Standalone editor check. No Photon connection, wallet, Fuel or API required.
+    public static class CompetePilotChecks
+    {
+        [MenuItem("Battle Cities/Validate Compete pilots")]
+        public static void Validate()
+        {
+            void Check(bool condition, string description)
+            {
+                if (!condition) throw new InvalidOperationException("Compete pilots: " + description);
+            }
+            var queue = new PilotQueue();
+            Check(queue.Advance(0,0,true,60) == 0, "an empty host must not start a game");
+            Check(queue.Advance(1,0,false,60) == 0, "disabled");
+            Check(queue.Advance(1,0,true,11) == 0, "first player grace");
+            Check(queue.Advance(1,0,true,1) == 8, "first rival");
+            Check(queue.Advance(1,8,true,5) == 8, "staggered arrivals");
+            Check(queue.Advance(1,8,true,1) == 12, "teammate");
+            Check(queue.Advance(3,12,true,0) == 12, "human fills final seat");
+            Check(queue.Advance(7,12,true,0) == 8, "human priority");
+            Check(queue.Advance(15,8,true,0) == 0, "all humans");
+            Check(queue.Advance(1,8,false,1) == 0, "disable clears waiting pilots");
+            Check(queue.Advance(1,0,true,1) == 0, "fresh wait after disable");
+            for (int people = 1; people < 16; people++)
+            {
+                queue = new PilotQueue();
+                int mask = 0;
+                for (int i = 0; i < 3; i++) mask = queue.Advance(people, mask, true, i == 0 ? 12 : 6);
+                Check((people | mask) == 15 && (mask & people) == 0, "seat allocation " + people);
+            }
+            for (int seed = 0; seed < 8; seed++)
+            {
+                var names = new HashSet<string>();
+                for (int i = 0; i < 4; i++) Check(names.Add(BattleNetworkMatch.Callsign(seed, i)), "distinct callsigns");
+            }
+
+            var map = JsonConvert.DeserializeObject<MapData>(Resources.Load<TextAsset>("Maps/01-team").text);
+            var sim = new BattleSimulation(map);
+            sim.ConfigureMultiplayer(BattleMode.TeamBattle);
+            for (int slot = 0; slot < 4; slot++) sim.SetParticipant(slot, true);
+            sim.BeginMatch();
+            var commands = new Dictionary<int,Command>();
+            int moved = 0, fired = 0;
+            for (int frame = 0; frame < 240 && !sim.Won && !sim.Lost; frame++)
+            {
+                for (int slot = 1; slot < 4; ++slot) commands[slot] = sim.PilotCommand(slot);
+                sim.StepMultiplayer(commands);
+                foreach (var t in sim.Tanks)
+                    if (t.Player && t.Slot > 0 && t.Y > 128 && t.Y < sim.Height - 128) moved |= 1 << t.Slot;
+                foreach (var shot in sim.Shots)
+                    if (shot.Player && shot.OwnerSlot > 0) fired |= 1 << shot.OwnerSlot;
+            }
+            Check(moved == 14, "all three tanks should leave their spawn lanes");
+            Check(fired == 14, "each pilot must fire through the ordinary simulation");
+            Debug.Log("Compete pilot checks passed");
+        }
+    }
+}
+#endif

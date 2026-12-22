@@ -40,13 +40,14 @@ namespace BattleCities.UI
                 var art=icon.GetComponent<Image>();art.sprite=theme.SettingsIcon;art.preserveAspect=true;art.raycastTarget=false;
             }
             if(web&&webSettingsButton){webSettingsButton.onClick.RemoveListener(OpenSettings);webSettingsButton.onClick.AddListener(OpenSettings);}
-            if(web&&!webAvatarButton){
+            // A hidden preview Button survives fast Play Mode while uGUI clears
+            // its selectable list. Only create the interaction for a running game.
+            if(web && Application.isPlaying && !webAvatarButton){
                 webAvatarButton=socket.GetComponent<Button>();if(!webAvatarButton)webAvatarButton=socket.gameObject.AddComponent<Button>();
-                webAvatarButton.hideFlags=HideFlags.DontSaveInEditor|HideFlags.DontSaveInBuild;
                 webAvatarButton.transition=Selectable.Transition.None;webAvatarButton.targetGraphic=socket.GetComponent<Image>();
             }
             if(web&&webAvatarButton){webAvatarButton.onClick.RemoveListener(OpenOwnProfile);webAvatarButton.onClick.AddListener(OpenOwnProfile);}
-            if(webAvatarButton)webAvatarButton.enabled=web;
+            if(webAvatarButton)webAvatarButton.enabled=web && Application.isPlaying;
             originalSettingsButton.enabled=!web;
             if(webSettingsButton)webSettingsButton.gameObject.SetActive(web);
             var profile=web?RemoteGameArt.Load<PlayerProfileArt>("PlayerProfileArt"):null;

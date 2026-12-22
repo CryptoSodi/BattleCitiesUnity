@@ -6,14 +6,24 @@
 - SDK: official Photon Fusion 2.1.3 Stable Build 2390.
 - Photon application: Battle Cities, Fusion 2, `dedb8ea5-35ab-42a2-a8af-9d5461c4d72c`.
 - Architecture: one player hosts; 60 Hz authoritative simulation, 30 Hz snapshots, up to four players.
-- Rooms use the same application version (`battlecities-2`) and a region encoded in their join code. Change the application version when making incompatible network schema changes.
+- Rooms use the same application version (`battlecities-13`) and a region encoded in their join code. Change the application version when making incompatible network schema changes.
+
+## Automatic pilots in Compete
+
+1. Apply API migration `041_compete_pilots` before starting the updated API. Update the dashboard, game clients and any dedicated servers together. Photon protocol `battlecities-13` keeps older room schemas separate.
+2. In **Admin → 2v2 pilots**, select **Turn on**. The setting defaults to off. Only authorized admins can change it. Waiting public Team Battle hosts check the setting every five seconds. A new room waits for a successful response. An expired response stops new pilots after 15 seconds.
+3. When at least one person is present, the first computer pilot takes a free seat after 12 seconds. More join one at a time every six seconds. Incoming people take priority until the roster fills. The lobby displays callsigns and a computer-pilot notice. Turning the switch off clears waiting pilots on the next check. Existing full rosters keep their pilots for the round. Solo, private rooms, other modes and reconnect slots are unaffected.
+4. Fusion state authority drives the tanks through ordinary commands and replicates the pilot seats, callsign seed and round identifier. Bots do not send inputs, use wallets or spend inventory. The existing team reinforcements are independent.
+5. **Pilot standings** ranks the eight computer accounts by completed wins and then draws. These are rate-limited, unverified host reports, including guest hosts. A lost host or failed upload can leave a round uncounted. Neither these reports nor their identities enter human rankings, presence, prizes or payout processing.
+
+Run **Battle Cities → Validate Compete pilots** for offline checks. For a multiplayer release test, use two matching Fusion clients in the same region. Join the second during the countdown, verify both clients enter the same four-seat match and confirm exactly two pilots appear in the result. Repeat with backfill disabled and with four people. Test host migration and reconnect separately.
 
 ## Play
 
 1. The build opens the **Login** scene first. Select **Continue as Guest** to receive a new random guest ID for this login session. The ID is passed to Photon as the local user ID; it is not verified authentication.
-2. Launch with `--mode coop` or `--mode pvp`. Without a mode flag, co-op is selected. An invalid mode displays an error when Start is pressed.
-3. On **Main Menu**, press **START**. Fusion joins an available public room in the selected mode or creates one automatically. A guest needs no room code or create/join choice. The selected launch mode is locked when `--mode` was supplied.
-4. The match starts automatically five seconds after a second player arrives, or as soon as four players are present. Rooms close when the match starts. The waiting panel shows matchmaking progress and lets a player leave.
+2. Select **Solo** for the campaign or **Compete** for a 2v2 team battle. An explicit launch mode can override the default.
+3. Choose a tank and loadout. Fusion joins a public room or creates one. Matchmaking stays in the menu and can be cancelled while searching.
+4. Compete enters the arena when all four seats are occupied. The host waits for the connected clients to send their first input before starting.
 5. **ONLINE** remains available for private rooms: the host selects a map and region, creates a room, shares its code, and manually starts the match once friends join.
 6. After a result, the host can choose **REMATCH LOBBY** and start again. **LEAVE ROOM** returns to the offline game and room menu.
 

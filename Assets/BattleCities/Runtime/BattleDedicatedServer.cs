@@ -40,6 +40,7 @@ namespace BattleCities.Multiplayer
             var match=session.Match;
             if(match.Started)started=true;
             if(match.PlayerCount>0)emptySince=-1;else if(emptySince<0)emptySince=Time.realtimeSinceStartup;
+            if ((match.Won || match.Lost) && match.PilotResultPending) return;
             if((started&&emptySince>=0&&Time.realtimeSinceStartup-emptySince>45)||match.Won||match.Lost)
             {Debug.Log("DEDICATED_COMPLETE");Application.Quit(0);}
         }

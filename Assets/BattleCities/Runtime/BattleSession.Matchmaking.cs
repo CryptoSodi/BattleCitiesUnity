@@ -54,7 +54,7 @@ namespace BattleCities.Multiplayer
                     bool seated = Match && Match.Object && Match.Object.IsValid && Match.Mode == SelectedMode && Match.LocalSlot >= 0;
                     if (seated) seatDeadline = Time.realtimeSinceStartup + 35f;
                     else if (Time.realtimeSinceStartup >= seatDeadline) break;
-                    if (seated && Match.PlayerCount >= Match.RequiredPlayers)
+                    if (seated && Match.OccupiedCount >= Match.RequiredPlayers)
                     {
                         EnteringArena = true;
                         var load = SceneManager.LoadSceneAsync("BattleCity");
@@ -71,7 +71,7 @@ namespace BattleCities.Multiplayer
                                 BattleFuelReceipt.MarkStarted(BattlePreparation.ApiUrl, BattlePreparation.OwnerId, BattlePreparation.FuelRequestId);
                                 return true;
                             }
-                            if (Time.realtimeSinceStartup >= deadline || Match.PlayerCount < Match.RequiredPlayers) break;
+                            if (Time.realtimeSinceStartup >= deadline || Match.OccupiedCount < Match.RequiredPlayers) break;
                             await Task.Yield();
                         }
                         break;
