@@ -12,7 +12,7 @@ namespace BattleCities.Core
         { if(Tick!=0||seed==0)throw new InvalidOperationException("Set a nonzero seed before gameplay.");random=seed; }
         public ReplayConfig ReplayConfiguration()=>new ReplayConfig {
             normalReload=PlayerNormalReloadSeconds,upgradedReload=PlayerUpgradedNormalReloadSeconds,playerTier=initialPlayerTier,tankStatsVersion=TankStatsVersion,
-            startControlVersion=StartControlVersion,
+            startControlVersion=StartControlVersion,rosterOnly2v2=rosterOnly2v2,
             powerShotDamageVersion=PowerShotDamageVersion,
             mineLimitVersion=MineLimitVersion,powerupRosterVersion=PowerupRosterVersion,wipeoutDamageVersion=WipeoutDamageVersion,
             turretRange=turretAttackRange,turretDamage=turretDamage,turretCooldown=turretFireCooldown,turretReload=turretReloadDuration,
@@ -26,6 +26,7 @@ namespace BattleCities.Core
             // Only replace its initial protection, never an active power-up.
             float previousShield=SpawnShieldSeconds;
             StartControlVersion=c.startControlVersion;
+            if(Mode==BattleMode.TeamBattle)rosterOnly2v2=c.rosterOnly2v2;
             if(Tick==0)
             {
                 intro=StartControlVersion==0?2:0;

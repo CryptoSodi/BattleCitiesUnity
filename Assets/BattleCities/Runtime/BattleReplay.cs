@@ -22,6 +22,8 @@ namespace BattleCities.Core
         [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public int mineLimitVersion;
         [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public int powerupRosterVersion;
         [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public int wipeoutDamageVersion;
+        // Absent on earlier 2v2 recordings, which included support tanks and offset respawns.
+        [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public bool rosterOnly2v2;
         public LandDroneConfig landDrone;
         [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public CampaignTankState[] campaignStart;
     }
@@ -446,7 +448,8 @@ namespace BattleCities.Core
             var c=data.config;
             var sim=new BattleSimulation(ReplayJson.Copy(data.map),data.levelNumber,c.normalReload,c.upgradedReload,c.playerTier,c.tankStatsVersion);
             sim.ApplyReplayConfiguration(c);sim.SetReplaySeed(data.seed);
-            if(data.mode!="single")sim.ConfigureMultiplayer(data.mode=="coop"?BattleMode.Coop:data.mode=="ctf1v1"?BattleMode.CaptureFlagDuel:data.mode=="ctf"?BattleMode.CaptureFlag:data.mode=="2v2"?BattleMode.TeamBattle:BattleMode.Versus);
+            if(data.mode!="single")sim.ConfigureMultiplayer(data.mode=="coop"?BattleMode.Coop:data.mode=="ctf1v1"?BattleMode.CaptureFlagDuel:data.mode=="ctf"?BattleMode.CaptureFlag:data.mode=="2v2"?BattleMode.TeamBattle:BattleMode.Versus,
+                teamReinforcements: !c.rosterOnly2v2);
             return sim;
         }
         public bool Step()

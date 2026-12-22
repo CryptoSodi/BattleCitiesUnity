@@ -82,7 +82,7 @@ namespace BattleCities
         {
             if (IsOnline || tvReplay || LevelEditor.LevelEditorPlaytest.IsActive) return;
             LoadFoundry(arena);
-            Simulation.ConfigureMultiplayer(BattleMode.TeamBattle);
+            Simulation.ConfigureMultiplayer(BattleMode.TeamBattle, teamReinforcements: true);
             for (int i = 0; i < 4; i++) Simulation.SetParticipant(i, true);
             Simulation.BeginMatch();
             FoundryPractice = true;

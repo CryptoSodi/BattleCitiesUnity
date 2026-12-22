@@ -16,7 +16,6 @@ namespace BattleCities.Multiplayer
     {
         internal const float FirstDelay = 12f, NextDelay = 6f;
         float remaining = FirstDelay;
-        internal int Seconds => Mathf.CeilToInt(remaining);
         internal int Advance(int people, int pilots, bool enabled, float dt)
         {
             if (!enabled || people == 0)
@@ -46,7 +45,6 @@ namespace BattleCities.Multiplayer
     {
         [Networked] public int PilotMask { get; set; }
         [Networked] public int PilotSeed { get; set; }
-        [Networked] public int PilotCountdown { get; set; }
         [Networked] NetworkString<_32> PilotRun { get; set; }
         readonly PilotQueue pilotQueue = new PilotQueue();
         bool checkingPolicy, allowPilots;
@@ -56,6 +54,7 @@ namespace BattleCities.Multiplayer
         public bool PilotResultPending { get; private set; }
         static readonly string[] Callsigns = { "EMBER", "COMET", "ROOK", "NOVA", "FLINT", "JAVELIN", "ONYX", "ECHO" };
         public static string Callsign(int seed, int slot) => Callsigns[(seed + slot) % Callsigns.Length];
+        public static string PilotLabel(int seed, int slot) => Callsign(seed, slot) + " (AI)";
         public bool IsPilot(int slot) => (PilotMask & (1 << slot)) != 0;
         public int OccupiedCount
         {
@@ -117,7 +116,6 @@ namespace BattleCities.Multiplayer
                         Simulation.SetParticipant(i, false);
             }
             full = (people | PilotMask) == 15;
-            PilotCountdown = enabled && people != 0 && !full ? pilotQueue.Seconds : 0;
             bool hide = PilotMask != 0 && full;
             if (hide != hiddenForPilots && Runner.SessionInfo.IsValid)
             {

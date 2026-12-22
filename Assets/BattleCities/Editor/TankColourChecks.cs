@@ -338,7 +338,8 @@ namespace BattleCities.Editor
                         string expected=tank.Player?hex[Mathf.Clamp(tank.Slot,0,3)]:tank.Tier==3?(hostile?"7F302A":"1C222C"):(hostile?"C55343":"343A46");
                         Check(ColorUtility.ToHtmlStringRGB(BattleTankAppearance.Primary(replica,online))==expected,"spawn/replica colour in "+mode);
                     }
-                    if(online.IsTeamBattle)Check(online.Tanks.Any(t=>!t.Player),"support NPCs present in "+mode);
+                    if(online.IsCaptureFlag)Check(online.Tanks.Any(t=>!t.Player),"support NPCs present in "+mode);
+                    if(mode==BattleMode.TeamBattle)Check(online.Tanks.Count==4&&online.Tanks.All(t=>t.Player),"only the four roster colours in 2v2");
                 }
                 BattleCities.Tests.TankStatsChecks.RunEditor();
                 File.WriteAllText(Path.Combine(Folder,"validation.txt"),"PASS: "+checks+" appearance checks; existing TankStats/ShootingHealth/Multiplayer suites completed.\nEditor model captures; not device or live network tests.\nColumns: Player 1 green, Player 2 yellow, Player 3 blue, Player 4 purple. Rows: Vanguard, Striker, Twin Fang, Siegebreaker.\nNPCs: Normal, Speed, Fast-shell (existing tier 2), Armoured, Power Dropper. No standalone Bunker NPC exists.\n");

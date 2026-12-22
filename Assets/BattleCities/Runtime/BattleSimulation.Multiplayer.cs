@@ -46,10 +46,14 @@ namespace BattleCities.Core
         private IReadOnlyDictionary<int,Command> onlineCommands;
         private readonly Point[] onlineSpawns = new Point[MaxPlayers];
 
-        public void ConfigureMultiplayer(BattleMode mode)
+        // Only local team practice and archived 2v2 recordings opt into support waves.
+        private bool rosterOnly2v2;
+
+        public void ConfigureMultiplayer(BattleMode mode, bool teamReinforcements = false)
         {
             if(mode == BattleMode.Offline)throw new ArgumentException("Online mode required.");
             Mode=mode;MatchStarted=false;WinnerSlot=-1;
+            rosterOnly2v2=mode==BattleMode.TeamBattle && !teamReinforcements;
             for(int i=0;i<MaxPlayers;i++)ResultStats[i]=new BattleResultStats();
             Tanks.Clear();Shots.Clear();Mines.Clear();Drones.Clear();Turrets.Clear();LandDrones.Clear();
             foreach(var p in Participants){p.Connected=false;p.Lives=3;p.Respawn=0;p.SecondaryCooldown=0;p.TankTier=0;p.InventoryFreeze=p.InventoryZoom=p.InventoryDefence=0;p.InventoryDefenceWalls=p.InventoryDefenceBricks=null;}
@@ -111,7 +115,10 @@ namespace BattleCities.Core
             var origin=onlineSpawns[slot];
             var tank=NewTank(Participants[slot].TankTier,true);tank.Id=nextId+1;tank.Slot=slot;tank.Shield=SpawnShieldSeconds;
             tank.Direction=tank.Aim=IsTeamBattle&&TeamForSlot(slot)==1?Facing.Down:Facing.Up;
-            for(int radius=0;radius<=160;radius+=16)
+            // In 2v2, keep the assigned home pad. UpdateParticipants retries a blocked
+            // respawn on the next tick without using another life or moving the tank inland.
+            int searchRadius=rosterOnly2v2?0:160;
+            for(int radius=0;radius<=searchRadius;radius+=16)
             for(int y=-radius;y<=radius;y+=16)for(int x=-radius;x<=radius;x+=16)
             {
                 if(Math.Max(Math.Abs(x),Math.Abs(y))!=radius)continue;

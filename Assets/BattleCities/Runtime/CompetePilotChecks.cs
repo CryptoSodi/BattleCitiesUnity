@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BattleCities.Core;
 using Newtonsoft.Json;
 using UnityEditor;
@@ -11,6 +12,73 @@ namespace BattleCities.Multiplayer
     // Standalone editor check. No Photon connection, wallet, Fuel or API required.
     public static class CompetePilotChecks
     {
+        static void CheckSpawnRules(MapData map, Action<bool,string> check)
+        {
+            var idle = new Dictionary<int,Command>();
+            BattleSimulation Start(bool reinforcements = false)
+            {
+                var battle = new BattleSimulation(map) { DisableEnemyFire = true };
+                battle.ConfigureMultiplayer(BattleMode.TeamBattle, teamReinforcements: reinforcements);
+                for (int i = 0; i < 4; i++) battle.SetParticipant(i, true);
+                battle.BeginMatch();
+                return battle;
+            }
+
+            var sim = Start();
+            for (int tick = 0; tick < 1200; tick++)
+            {
+                sim.StepMultiplayer(idle);
+                check(sim.Tanks.Count == 4 && sim.Tanks.All(t => t.Player), "no support waves in online 2v2");
+            }
+            for (int slot = 0; slot < 4; slot++)
+            {
+                var tank = sim.Tanks.Single(t => t.Slot == slot);
+                float x = sim.Width / 2 + (slot < 2 ? -128 : 128);
+                float y = slot % 2 == 0 ? sim.Height - 32 : 32;
+                check(tank.X == x && tank.Y == y, "home pad " + slot);
+                var blocker = sim.Tanks.Single(t => t.Slot == (slot ^ 2));
+                float oldX = blocker.X;
+                sim.Tanks.Remove(tank);
+                sim.Participants[slot].Lives = 2;
+                sim.Participants[slot].Respawn = 0;
+                blocker.X = x;
+                for (int i = 0; i < 30; i++) sim.StepMultiplayer(idle);
+                check(sim.Tanks.Count == 3 && !sim.Tanks.Any(t => t.Slot == slot), "blocked pad must wait " + slot);
+                blocker.X = oldX;
+                sim.StepMultiplayer(idle);
+                var returned = sim.Tanks.Single(t => t.Slot == slot);
+                check(returned.X == x && returned.Y == y && sim.Participants[slot].Lives == 2,
+                    "return to own pad without losing an extra life " + slot);
+            }
+
+            var resumed = Start(true);
+            resumed.RestoreNetworkCheckpoint(sim.SaveNetworkCheckpoint());
+            for (int i = 0; i < 60; i++) resumed.StepMultiplayer(idle);
+            check(resumed.Tanks.Count == 4 && resumed.Tanks.All(t => t.Player), "migration keeps the four-seat rule");
+
+            foreach (bool legacy in new[] { false, true })
+            {
+                var battle = new BattleSimulation(map);
+                battle.ConfigureMultiplayer(BattleMode.TeamBattle, teamReinforcements: legacy);
+                var recorder = new ReplayRecorder(battle, map, "pilot-spawn-check");
+                for (int i = 0; i < 4; i++) battle.SetParticipant(i, true);
+                battle.BeginMatch();
+                for (int tick = 0; tick < 60; tick++)
+                {
+                    recorder.BeforeStep(default, idle);
+                    battle.StepMultiplayer(idle);
+                    recorder.AfterStep();
+                }
+                recorder.Finish("aborted");
+                string json = ReplayJson.Write(recorder.Data);
+                check(json.Contains("rosterOnly2v2") == !legacy, "legacy replay format");
+                var playback = new ReplayPlayer(ReplayJson.Read(json));
+                while (!playback.Complete && playback.Error == null) playback.Step();
+                check(playback.Complete && playback.Simulation.Tanks.Any(t => !t.Player) == legacy,
+                    "replay uses the recorded spawn rules " + playback.Error);
+            }
+        }
+
         [MenuItem("Battle Cities/Validate Compete pilots")]
         public static void Validate()
         {
@@ -44,6 +112,7 @@ namespace BattleCities.Multiplayer
             }
 
             var map = JsonConvert.DeserializeObject<MapData>(Resources.Load<TextAsset>("Maps/01-team").text);
+            CheckSpawnRules(map, Check);
             var sim = new BattleSimulation(map);
             sim.ConfigureMultiplayer(BattleMode.TeamBattle);
             for (int slot = 0; slot < 4; slot++) sim.SetParticipant(slot, true);
@@ -54,6 +123,7 @@ namespace BattleCities.Multiplayer
             {
                 for (int slot = 1; slot < 4; ++slot) commands[slot] = sim.PilotCommand(slot);
                 sim.StepMultiplayer(commands);
+                Check(sim.Tanks.Count <= 4 && sim.Tanks.All(t => t.Player), "a pilot must only drive a roster tank");
                 foreach (var t in sim.Tanks)
                     if (t.Player && t.Slot > 0 && t.Y > 128 && t.Y < sim.Height - 128) moved |= 1 << t.Slot;
                 foreach (var shot in sim.Shots)

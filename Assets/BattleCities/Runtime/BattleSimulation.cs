@@ -342,7 +342,7 @@ namespace BattleCities.Core
             else if(Lives>0) {respawnTimer-=dt;if(respawnTimer<=0) SpawnPlayer();}
             else Lost=true;
             }
-            if(IsTeamBattle)SpawnTeamReinforcements(dt);
+            if(IsTeamBattle&&!rosterOnly2v2)SpawnTeamReinforcements(dt);
             spawnTimer-=dt;
             if(!IsPvp && spawnTimer<=0 && spawned<wave.Length && Tanks.Count(t=>!t.Player&&t.Alive)<4)
             {

@@ -35,7 +35,7 @@ namespace BattleCities.UI
             var phase = session.CancellingSearch ? Phase.Cancelling : session.EnteringArena ? Phase.Entering :
                 seated ? Phase.Searching : Phase.Connecting;
             matchmaking.RenderRoom(phase, seated ? match.SeatMask : 0, seated ? match.LocalSlot : -1,
-                seated ? match.PilotMask : 0, seated ? match.PilotSeed : 0, seated ? match.PilotCountdown : 0);
+                seated ? match.PilotMask : 0, seated ? match.PilotSeed : 0);
         }
 
         private void CancelSearch()
