@@ -26,6 +26,10 @@ namespace BattleCities.UI
             {
 #if UNITY_WEBGL && !UNITY_EDITOR
                 return IsTestWebUrl(Application.absoluteURL);
+#elif UNITY_EDITOR
+                // Keep an explicit Foundry QA session on the same test API and
+                // Photon namespace as its test-site peers. Cleared on exiting Play.
+                return Application.isPlaying && UnityEditor.SessionState.GetString(CopperFoundryAssets.EditorLaunchKey,"") != "";
 #elif UNITY_ANDROID && BATTLECITIES_ANDROID_DEVNET && !UNITY_EDITOR
                 return true;
 #else

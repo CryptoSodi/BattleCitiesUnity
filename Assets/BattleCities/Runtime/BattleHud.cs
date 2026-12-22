@@ -7,7 +7,7 @@ using BattleCities.Core;
 namespace BattleCities
 {
     // HUD skin is separate from gameplay and uses live simulation/economy values only.
-    public sealed class BattleHud
+    public sealed partial class BattleHud
     {
         public static float TopHeightPixels => BattleHudLayout.Current.TopHeightPixels;
         BattleHudLayout layout;
@@ -68,13 +68,20 @@ namespace BattleCities
                 frameRate=fps.GetComponent<BattleFrameRateDisplay>();frameRate.Initialize(roundedSprite,navy);
             }
         }
-        T Element<T>(Rect rect) where T:Graphic
+        T Element<T>(Rect rect,Material material=null) where T:Graphic
         {
             T element;
             // The economy panel and responsive layout can change the element order.
             // Reuse only a matching graphic type; an Image cannot be cast to Text.
             if(cursor<elements.Count&&!(elements[cursor] is T))
-            {BattleVisualLifetime.Release(elements[cursor].gameObject);elements[cursor]=null;}
+            {
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                // Destroy is deferred in Play Mode. Avoid a stale icon over the resized scoreboard.
+                if(Foundry)elements[cursor].gameObject.SetActive(false);
+#endif
+                BattleVisualLifetime.Release(elements[cursor].gameObject);
+                elements[cursor]=null;
+            }
             if(cursor==elements.Count||!elements[cursor])
             {
                 var go=new GameObject(typeof(T).Name,typeof(RectTransform));go.transform.SetParent(canvas.transform,false);
@@ -82,6 +89,10 @@ namespace BattleCities
                 if(cursor==elements.Count)elements.Add(element);else elements[cursor]=element;
             }
             else element=(T)elements[cursor];
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            // A header icon can become a different RawImage after a layout change.
+            if(Foundry && element is RawImage)element.material=material;
+#endif
             // Replaced pooled graphics are appended to the Canvas; restore draw order
             // so new backgrounds cannot cover labels after platform/layout changes.
             element.transform.SetSiblingIndex(cursor);
@@ -112,16 +123,20 @@ namespace BattleCities
             var t=Element<Text>(rect);t.font=font;t.fontSize=size>0?size:value?23:16;t.fontSize=Mathf.RoundToInt(t.fontSize*ScreenContent.Number("battle-hud","font-scale",1));t.fontStyle=FontStyle.Normal;t.color=color;t.text=text;t.alignment=alignment;
             t.resizeTextForBestFit=true;t.resizeTextMaxSize=t.fontSize;t.resizeTextMinSize=Mathf.Min(t.fontSize,value?16:12);
             t.horizontalOverflow=HorizontalWrapMode.Wrap;t.verticalOverflow=VerticalWrapMode.Truncate;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if(Foundry && color==gold){UI.ArcadeTextStyles.ApplyGold(t,font);return;}
+            if(t.TryGetComponent<UI.ArcadeGoldText>(out var goldStyle))goldStyle.enabled=false;
+#endif
             if(UI.ArcadeTextStyles.IsWhite(color))UI.ArcadeTextStyles.ApplyWhite(t);
             else if(t.TryGetComponent<UI.ArcadeWhiteText>(out var style))style.enabled=false;
         }
-        void Icon(Rect rect,Texture2D texture,bool dead=false){
+        void Icon(Rect rect,Texture2D texture,bool dead=false,Material paint=null){
             if(texture){
                 float scale=Mathf.Min(rect.width/texture.width,rect.height/texture.height);
                 var size=new Vector2(texture.width*scale,texture.height*scale);
                 rect=new Rect(rect.center-size*.5f,size);
             }
-            var image=Element<RawImage>(rect);image.texture=texture;image.uvRect=new Rect(0,0,1,1);image.color=dead?new Color(.025f,.03f,.04f,1):Color.white;
+            var image=Element<RawImage>(rect,paint);image.texture=texture;image.uvRect=new Rect(0,0,1,1);image.color=dead?new Color(.025f,.03f,.04f,1):Color.white;
         }
         public static int PowerupIcon(string type)
         {
@@ -169,12 +184,25 @@ namespace BattleCities
         {
             float slot=BattleHudLayout.AndroidPowerupSlotWidth,gap=BattleHudLayout.AndroidPowerupGap,size=BattleHudLayout.AndroidPowerupIconSize;
             float left=Width-6-(slot*4+gap*3),y=(TopHeight-size)*.5f;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (Foundry) left=Screen.safeArea.xMin/layout.Scale;
+#endif
             for(int i=0;i<4;i++)
             {
                 string liveType=economy?economy.SlotType(i):null;
                 string type=string.IsNullOrEmpty(liveType)?emptySlotTypes[i]:liveType;
                 int count=economy?economy.SlotCount(i):0;bool available=count>0&&!pending;
                 float x=left+i*(slot+gap)+(slot-size)*.5f;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                if(Foundry)
+                {
+                    if(string.IsNullOrEmpty(liveType))continue;
+                    var box=FoundrySlot(layout,Width-left-RightInset,i);
+                    size=Mathf.Min(BattleHudLayout.AndroidPowerupIconSize,box.width);
+                    x=left+box.center.x-size*.5f;
+                    y=box.center.y-size*.5f;
+                }
+#endif
                 PowerupIcon(new Rect(x,y,size,size),atlas,type,available);
                 elements[cursor-1].color=new Color(1,1,1,available?.3f:.15f);
                 Rounded(new Rect(x,y,14,14),new Color(.92f,.95f,.94f,.98f));
@@ -235,6 +263,10 @@ namespace BattleCities
             PaintMapRect(state,state.BaseBounds,state.BaseAlive?new Color32(255,190,35,255):new Color32(55,55,55,255));
             if(state.IsTeamBattle)PaintMapRect(state,state.RivalBaseBounds,state.RivalBaseAlive?new Color32(79,199,109,255):new Color32(55,55,55,255));
             if(state.PickupType!=null)PaintMapRect(state,new Box(state.PickupX-10,state.PickupY-10,20,20),new Color32(255,225,70,255));
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if(Foundry) PaintFoundryTanks(state);
+            else
+#endif
             foreach(var tank in state.Tanks)if(tank.Alive)PaintMapRect(state,new Box(tank.X-13,tank.Y-13,26,26),state.IsTeamBattle?(BattleSimulation.TeamForSlot(tank.Slot)==0?new Color32(255,210,35,255):new Color32(79,199,109,255)):tank.Player?new Color32(255,210,35,255):new Color32(244,65,55,255));
             if(state.IsCaptureFlag)for(int team=0;team<2;team++)
             {
@@ -248,7 +280,17 @@ namespace BattleCities
         {
             UpdateMinimap(state);float scale=layout.OverlayScale,size=142*scale;
             float top=TopHeight,x=Width-size-14*scale,y=top+12*scale;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (Foundry)
+            {
+                x-=RightInset;
+                RoundedFrame(new Rect(x-4,y-4,size+8,size+8),copper,slate,2);
+            }
+#endif
             var map=Element<RawImage>(new Rect(x,y,size,size));map.texture=minimapTexture;map.uvRect=new Rect(0,0,1,1);map.color=new Color(1,1,1,.88f);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if(Foundry)map.color=Color.white;
+#endif
             Outline(new Rect(x,y,size,size),new Color(1,.68f,.05f,.86f),1.5f*scale);
         }
         void SpecialIndicator(BattleSimulation state,SecondaryAttack special,bool belowMap=false)
@@ -257,6 +299,9 @@ namespace BattleCities
             float scale=belowMap?1:layout.DetailScale,size=belowMap?60:(layout.Narrow?34:38)*scale;
             float x=belowMap?Width-14*layout.OverlayScale-size:Width-6*scale-size;
             float y=belowMap?TopHeight+154*layout.OverlayScale+12:5,unit=size/82f;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (Foundry && belowMap) x-=RightInset;
+#endif
             bool cooling=state.SecondaryCooldown>0,limited=state.SecondaryCountFor(special)>=state.SecondaryLimitFor(special);
             float duration=special==SecondaryAttack.Mine?BattleSimulation.SecondaryCooldownSeconds:4f;
             float progress=Mathf.Clamp01(1-state.SecondaryCooldown/duration);
@@ -293,7 +338,13 @@ namespace BattleCities
 #endif
         void DrawLayout(BattleSimulation state,EconomyClient economy,Texture2D powerupAtlas,bool consumePending,BattleHudLayout viewport,PowerupUiMode powerupUi,int selectedSlot,bool showPowerups,SecondaryAttack? special)
         {
-            Initialize();layout=viewport;canvas.scaleFactor=layout.Scale;if(frameRate)frameRate.ApplyLayout(layout,powerupUi==PowerupUiMode.ExternalController||powerupUi==PowerupUiMode.WebTopLeft);cursor=0;bool narrow=layout.Narrow;float h=TopHeight;
+            Initialize();layout=viewport;canvas.scaleFactor=layout.Scale;
+            bool belowSpecial=powerupUi==PowerupUiMode.ExternalController||powerupUi==PowerupUiMode.WebTopLeft;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            belowSpecial |= Foundry;
+#endif
+            if(frameRate)frameRate.ApplyLayout(layout,belowSpecial);
+            cursor=0;bool narrow=layout.Narrow;float h=TopHeight;
             bool psg1=powerupUi==PowerupUiMode.MergedTopHud;
             bool android=powerupUi==PowerupUiMode.ExternalController;
             bool web=powerupUi==PowerupUiMode.WebTopLeft;
@@ -301,6 +352,14 @@ namespace BattleCities
             bool compact=psg1||cornerSlots;
             bool hasSpecial=psg1&&special.HasValue&&BattleSpecialAbilities.Valid(special.Value);
             float specialWidth=hasSpecial?((narrow?34:38)+3)*layout.DetailScale:0;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (Foundry)
+            {
+                DrawFoundry(state,economy,powerupAtlas,consumePending,showPowerups,special,android);
+                while(cursor<elements.Count)elements[cursor++].gameObject.SetActive(false);
+                return;
+            }
+#endif
             Fill(new Rect(0,0,Width,h),navy);Fill(new Rect(0,0,Width,2),new Color(.22f,.3f,.38f));Fill(new Rect(0,h-3,Width,3),gold);
             float metricWidth=narrow?Mathf.Min(124,Width*.52f/3):175;
             float scoreWidth=cornerSlots&&narrow?112:compact?(narrow?metricWidth:138):metricWidth;

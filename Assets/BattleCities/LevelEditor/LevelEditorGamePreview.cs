@@ -16,6 +16,9 @@ namespace BattleCities.LevelEditor
         [NonSerialized] readonly List<Material> materials = new List<Material>();
         [NonSerialized] readonly List<Mesh> meshes = new List<Mesh>();
         [NonSerialized] BattleWaterSurface[] surfaces = Array.Empty<BattleWaterSurface>();
+#if UNITY_EDITOR
+        FoundryDraftView foundry;
+#endif
         [NonSerialized] string previous;
         [NonSerialized] bool dirty = true;
         [NonSerialized] double nextCheck;
@@ -24,7 +27,7 @@ namespace BattleCities.LevelEditor
         void OnDisable() => Clear();
         string Signature()
         {
-            var key = new StringBuilder().Append(Document.WidthTiles).Append('|').Append(Document.HeightTiles).Append('|').Append(Document.PreviewStage);
+            var key = new StringBuilder().Append(Document.WidthTiles).Append('|').Append(Document.HeightTiles).Append('|').Append(Document.PreviewStage).Append(Document.FoundryDeck);
             foreach (var e in Document.Elements)
                 key.Append('|').Append(e.GetEntityId().ToString()).Append(':').Append(e.gameObject.activeSelf).Append(':').Append(e.Kind).Append(':').Append(e.Tile).Append(':').Append(e.transform.localPosition).Append(':').Append(e.Size).Append(':').Append(e.Rotation).Append(':').Append(e.PropRole).Append(':').Append(e.BridgeSurface).Append(':').Append(e.LightColor).Append(':').Append(e.LightHeight).Append(':').Append(e.LightRange).Append(':').Append(e.LightIntensity);
             return key.ToString();
@@ -39,6 +42,7 @@ namespace BattleCities.LevelEditor
                 var signature = Signature();
                 if (dirty || previous != signature || !visualRoot) { Rebuild(); previous = signature; }
             }
+            if (Application.isPlaying && foundry) foundry.Tick(Mathf.Min(Time.unscaledDeltaTime,.1f));
             if (Application.isPlaying) foreach (var surface in surfaces) if (surface) surface.Tick(Mathf.Min(Time.unscaledDeltaTime,.1f));
 #endif
         }
@@ -54,6 +58,7 @@ namespace BattleCities.LevelEditor
                 BattleGame.BuildEditorMap(visualRoot.transform,Document,materials,meshes);
                 foreach(var child in visualRoot.GetComponentsInChildren<Transform>(true)) child.gameObject.hideFlags = HideFlags.DontSave;
                 foreach(var collider in visualRoot.GetComponentsInChildren<Collider>(true)) DestroyImmediate(collider);
+                foundry=visualRoot.GetComponent<FoundryDraftView>();
                 surfaces = visualRoot.GetComponentsInChildren<BattleWaterSurface>();
                 if(Document.PreviewCamera)Document.PreviewCamera.Render();
             }

@@ -23,6 +23,16 @@ namespace BattleCities.Multiplayer
         public BattleMode SelectedMode=BattleMode.Coop;
         public bool ModeLockedByLaunchFlag=>BattleLaunchOptions.HasModeFlag;
         public int SelectedMap=1;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+        // Freeze the choice before the scene load. Named rooms and recovery must
+        // use precisely the same Photon namespace as automatic matchmaking.
+        internal int FoundrySelection { get; private set; }
+        public bool FoundryRoom => FoundrySelection != 0;
+        internal int RoomMap => FoundryRoom ? FoundrySelection : SelectedMap;
+        private string RoomVersion => PhotonVersion + CopperFoundryAssets.RoomSuffix(FoundrySelection);
+#else
+        private string RoomVersion => PhotonVersion;
+#endif
         public string Region="asia",RoomCode="";
         public string Status {get;private set;}="Create a room or enter a friend's room code.";
         public bool Busy {get;private set;}
@@ -88,28 +98,38 @@ namespace BattleCities.Multiplayer
                 if((host||quick)&&ModeLockedByLaunchFlag)SelectedMode=BattleLaunchOptions.Mode;
                 if(BattleModeRules.IsTeamMode(SelectedMode))SelectedMap=1;
                 if((host||quick)&&(SelectedMap<1||SelectedMap>35))throw new ArgumentOutOfRangeException(nameof(SelectedMap),"Select a map from 01 to 35.");
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                FoundrySelection = CopperFoundryAssets.RequestedMap(SelectedMode);
+#endif
                 connection=new CancellationTokenSource(TimeSpan.FromSeconds(35));
-                // Load before connecting so an incoming network prefab cannot be destroyed by a scene switch.
-                if(SceneManager.GetActiveScene().name!="BattleCity")
+                // Menu matchmaking keeps the runner and replicated objects across the scene switch.
+                if(!MenuMatchmaking && SceneManager.GetActiveScene().name!="BattleCity")
                 {
                     if(!Application.CanStreamedLevelBeLoaded("BattleCity"))throw new InvalidOperationException("BattleCity is missing from build scenes.");
                     var load=SceneManager.LoadSceneAsync("BattleCity");while(!load.isDone)await Task.Yield();
                 }
-                var game=UnityEngine.Object.FindFirstObjectByType<BattleGame>();if(game)game.Paused=true;
+                if(!MenuMatchmaking)
+                {
+                    var game=UnityEngine.Object.FindFirstObjectByType<BattleGame>();if(game)game.Paused=true;
+                }
                 connection.Token.ThrowIfCancellationRequested();
                 var go=new GameObject("Fusion runner");go.transform.SetParent(transform);
                 Runner=go.AddComponent<NetworkRunner>();Runner.ProvideInput=!BattleDedicatedServer.Requested;Runner.AddCallbacks(this);
                 var settings=PhotonAppSettings.Global.AppSettings.GetCopy();
-                settings.AppIdFusion=AppId;settings.AppVersion=PhotonVersion;settings.FixedRegion=Region;
+                settings.AppIdFusion=AppId;settings.AppVersion=RoomVersion;settings.FixedRegion=Region;
                 var guestId=MainMenuApiClient.CurrentGuestId;
+                var properties=quick?new Dictionary<string,SessionProperty>{{"mode",(int)SelectedMode},{"authority",BattleDedicatedServer.Requested||BattleDedicatedServer.DedicatedOnly?"dedicated":"player"}}:
+                    host?new Dictionary<string,SessionProperty>{{"mode",(int)SelectedMode},{"map",SelectedMap}}:null;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                if (FoundryRoom && properties != null) properties["map"] = RoomMap;
+#endif
                 var result=await Runner.StartGame(new StartGameArgs{GameMode=BattleDedicatedServer.Requested?GameMode.Server:quick?(BattleDedicatedServer.DedicatedOnly?GameMode.Client:GameMode.AutoHostOrClient):host?GameMode.Host:GameMode.Client,
                     SessionName=code,SessionNameGenerator=quick?(()=>Region.ToUpperInvariant()+"-"+Guid.NewGuid().ToString("N").Substring(0,6).ToUpperInvariant()):null,
                     ConnectionToken=connectionToken,PlayerCount=BattleModeRules.PlayerLimit(SelectedMode),IsVisible=quick,IsOpen=true,EnableClientSessionCreation=quick&&!BattleDedicatedServer.DedicatedOnly&&!BattleDedicatedServer.Requested,
                     MatchmakingMode=Photon.Realtime.MatchmakingMode.FillRoom,
                     AuthValues=string.IsNullOrEmpty(guestId)?null:new AuthenticationValues(guestId),
                     CustomPhotonAppSettings=settings,StartGameCancellationToken=connection.Token,
-                    SessionProperties=quick?new Dictionary<string,SessionProperty>{{"mode",(int)SelectedMode},{"authority",BattleDedicatedServer.Requested||BattleDedicatedServer.DedicatedOnly?"dedicated":"player"}}:
-                        host?new Dictionary<string,SessionProperty>{{"mode",(int)SelectedMode},{"map",SelectedMap}}:null});
+                    SessionProperties=properties});
                 connection.Token.ThrowIfCancellationRequested();
                 if(!result.Ok)throw new InvalidOperationException(result.ShutdownReason.ToString());
                 if(leaving||!Runner||!Runner.IsRunning)return;
@@ -151,6 +171,8 @@ namespace BattleCities.Multiplayer
         }
         public void OnInput(NetworkRunner runner,NetworkInput input)
         {
+            // Empty menu input would incorrectly mark the player ready with a tier-zero tank.
+            if(MenuMatchmaking && (!Match || !Match.Game))return;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(TestInput!=null){var test=TestInput();if(Match&&Match.Game)Match.Game.PredictInput(ref test);input.Set(test);return;}
 #endif
@@ -168,13 +190,18 @@ namespace BattleCities.Multiplayer
         public void OnShutdown(NetworkRunner runner,ShutdownReason reason)
         {
             if(leaving||recovering||runner!=Runner)return;
+            if(MenuMatchmaking){lostRoom=true;return;}
             if(!BattleDedicatedServer.Requested&&reason!=ShutdownReason.Ok&&Match&&Match.Started){_ = Reconnect();return;}
             Runner=null;Match=null;Busy=false;QuickMatching=false;Status="Session ended: "+reason+". Create or join a new room.";
             var game=UnityEngine.Object.FindFirstObjectByType<BattleGame>();if(game)game.EndOnline();
             Lobby.Show();if(runner)Destroy(runner.gameObject);
         }
         public void OnDisconnectedFromServer(NetworkRunner runner,NetDisconnectReason reason){Status="Connection lost: "+reason;}
-        public void OnHostMigration(NetworkRunner runner,HostMigrationToken token){_ = Migrate(runner,token);}
+        public void OnHostMigration(NetworkRunner runner,HostMigrationToken token)
+        {
+            if(MenuMatchmaking){lostRoom=true;return;} // No simulation checkpoint exists in the menu.
+            _ = Migrate(runner,token);
+        }
         public void OnSessionListUpdated(NetworkRunner runner,List<SessionInfo> sessions) { }
         public void OnCustomAuthenticationResponse(NetworkRunner runner,Dictionary<string,object> data) { }
         public void OnSceneLoadDone(NetworkRunner runner) { }

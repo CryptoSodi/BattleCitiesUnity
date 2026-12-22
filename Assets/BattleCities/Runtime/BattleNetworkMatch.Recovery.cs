@@ -23,7 +23,16 @@ namespace BattleCities.Multiplayer
             for(int slot=0;slot<4;slot++)
             {
                 if(Players[slot]==PlayerRef.None||active.Contains(Players[slot]))continue;
-                Simulation.DropCarriedFlag(slot);Players.Set(slot,PlayerRef.None);disconnectedAt[slot]=Time.realtimeSinceStartup;inputInitialized[slot]=false;
+                Simulation?.DropCarriedFlag(slot);
+                Players.Set(slot,PlayerRef.None);
+                inputInitialized[slot]=false;
+                if(Simulation==null)
+                {
+                    // No tank or flag to recover yet. Let another player fill this seat immediately.
+                    PlayerTokens.Set(slot,default);
+                    disconnectedAt[slot]=-1;
+                }
+                else disconnectedAt[slot]=Time.realtimeSinceStartup;
             }
             foreach(var player in active)
             {
@@ -32,7 +41,7 @@ namespace BattleCities.Multiplayer
                 // Fusion may not expose a token for the local host.
                 if(string.IsNullOrEmpty(token)&&player==Runner.LocalPlayer)token=BattleSession.Instance.LocalTokenKey;
                 int slot=Enumerable.Range(0,4).Where(i=>PlayerTokens[i].ToString()==token).DefaultIfEmpty(-1).First();
-                if(slot<0&&!Simulation.MatchStarted)slot=Enumerable.Range(0,RequiredPlayers).Where(i=>Players[i]==PlayerRef.None&&PlayerTokens[i].ToString().Length==0).DefaultIfEmpty(-1).First();
+                if(slot<0&&Simulation?.MatchStarted!=true)slot=Enumerable.Range(0,RequiredPlayers).Where(i=>Players[i]==PlayerRef.None&&PlayerTokens[i].ToString().Length==0).DefaultIfEmpty(-1).First();
                 if(slot<0||string.IsNullOrEmpty(token)){Runner.Disconnect(player);continue;}
                 PlayerTokens.Set(slot,token);Players.Set(slot,player);disconnectedAt[slot]=-1;
                 inputInitialized[slot]=false;chargeSeconds[slot]=0;

@@ -21,9 +21,18 @@ namespace BattleCities.Core
         };
         public void ApplyReplayConfiguration(ReplayConfig c)
         {
-            if(c.startControlVersion<0||c.startControlVersion>1)throw new ArgumentOutOfRangeException(nameof(c.startControlVersion));
+            if(c.startControlVersion<0||c.startControlVersion>CurrentStartControlVersion)throw new ArgumentOutOfRangeException(nameof(c.startControlVersion));
+            // The solo tank exists before the recording's start rules are loaded.
+            // Only replace its initial protection, never an active power-up.
+            float previousShield=SpawnShieldSeconds;
             StartControlVersion=c.startControlVersion;
-            if(Tick==0)intro=StartControlVersion==0?2:0;
+            if(Tick==0)
+            {
+                intro=StartControlVersion==0?2:0;
+                if(previousShield!=SpawnShieldSeconds)
+                    foreach(var tank in Tanks)
+                        if(tank.Player && tank.Shield==previousShield) tank.Shield=SpawnShieldSeconds;
+            }
             if(c.mineLimitVersion<0||c.mineLimitVersion>1)throw new ArgumentOutOfRangeException(nameof(c.mineLimitVersion));
             TankStatsVersion=c.tankStatsVersion;initialPlayerTier=c.playerTier;
             PowerShotDamageVersion=c.powerShotDamageVersion;

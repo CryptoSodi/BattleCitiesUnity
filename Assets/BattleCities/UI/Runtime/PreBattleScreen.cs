@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using BattleCities.Core;
 using Newtonsoft.Json.Linq;
 using TMPro;
 using UnityEngine;
@@ -873,6 +874,15 @@ namespace BattleCities.UI
                 meter.FilledSegments=index<4?BattleCities.Core.TankProfiles.Get(index,true).Rating(row):ClassifiedTankRatings[index-4,row];
             }
         }
+        public BattleMode SelectedMode { get; private set; } = BattleMode.Offline;
+
+        internal void OpenForMode(BattleMode mode, Button returnTo)
+        {
+            SelectedMode = mode;
+            home = returnTo;
+            Open();
+        }
+
         public void Open()
         {
             launchStage=1;

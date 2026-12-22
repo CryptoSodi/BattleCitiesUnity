@@ -152,6 +152,20 @@ namespace BattleCities.EditorTools
             EditorGUILayout.HelpBox("Edit map elements in the Hierarchy and Inspector. Paint in Scene view here, or press Play to use the saved Canvas controls in Game view. Map edits are retained when you stop. Canvas layout edits should be made outside Play mode.", MessageType.Info);
             GUILayout.BeginHorizontal(); if (GUILayout.Button("Maps")) doc.OpenLibrary(); if (GUILayout.Button("Open JSON")) doc.OpenMap(); if (GUILayout.Button("Save JSON")) doc.Save(); if (GUILayout.Button("Validate")) doc.ValidateAction(); GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal(); if (GUILayout.Button("Frame map")) LevelEditorIntegration.FrameScene(doc); if (GUILayout.Button("Test Level")) doc.TestLevel(); GUILayout.EndHorizontal();
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Copper Foundry", EditorStyles.boldLabel);
+            if (EditorGUILayout.ToggleLeft("Steel deck and copper perimeter",doc.FoundryDeck) != doc.FoundryDeck)
+                doc.ToggleFoundryDeck();
+            for (int i=0; i<FoundryBrushes.Keys.Length; i+=2)
+            {
+                EditorGUILayout.BeginHorizontal();
+                for (int j=i; j<i+2; j++)
+                {
+                    var key = FoundryBrushes.Keys[j];
+                    if (GUILayout.Button(new GUIContent(FoundryBrushes.Label(key),FoundryBrushes.Description(key)))) doc.ChooseBrush("Foundry:"+key);
+                }
+                EditorGUILayout.EndHorizontal();
+            }
             DrawDefaultInspector();
         }
     }
@@ -162,7 +176,9 @@ namespace BattleCities.EditorTools
         {
             DrawDefaultInspector();
             var element = (LevelElement)target;
-            EditorGUILayout.HelpBox(element.SupportsDamage ? "Enable Override Damage to set health, invulnerability and normal/power shot susceptibility. Brick health applies to each 16-unit fragment; steel to each 32-unit fragment; props have one health pool. Turn the override off to restore original game rules." : "This element has no damage collision. Damage overrides are available on brick, steel and bullet-blocking props.", MessageType.Info);
+            if (FoundryBrushes.FixedPiece(element))
+                EditorGUILayout.HelpBox(FoundryBrushes.Description(element.Tile) + ". Keep its original size and rotation.",MessageType.Info);
+            else EditorGUILayout.HelpBox(element.SupportsDamage ? "Enable Override Damage to set health, invulnerability and normal/power shot susceptibility. Brick health applies to each 16-unit fragment; steel to each 32-unit fragment; props have one health pool. Turn the override off to restore original game rules." : "This element has no damage collision. Damage overrides are available on brick, steel and bullet-blocking props.", MessageType.Info);
             if (GUILayout.Button("Select in editor")) element.GetComponentInParent<LevelEditorDocument>()?.Select(element);
         }
     }

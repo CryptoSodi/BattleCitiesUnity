@@ -23,7 +23,7 @@ namespace BattleCities
         public static Color GlowColour=>new Color(1f,.015f,.003f,1)*GlowStrength;
         public static float Brightness(float seconds)=>.5f+.5f*Mathf.Cos(Mathf.Repeat(seconds,Period)/Period*Mathf.PI*2);
 
-        public BattleTankDropperBlink(GameObject model,TankState tank,BattleSimulation simulation=null)
+        public BattleTankDropperBlink(GameObject model,TankState tank,BattleSimulation simulation=null,bool useBarrelAccent=true)
         {
             if(tank.Player||!tank.Drop)return;
             foreach(var renderer in model.GetComponentsInChildren<Renderer>(true))
@@ -32,7 +32,7 @@ namespace BattleCities
                 for(int i=0;i<materials.Length;i++)
                 {
                     var material=materials[i];
-                    if(!material||!BattleTankAppearance.TrySurface(tank,BattleTankAppearance.Part(renderer),material.name,out var colour,out var lens,simulation))continue;
+                    if(!material||!BattleTankAppearance.TrySurface(tank,BattleTankAppearance.Part(renderer),material.name,out var colour,out var lens,simulation,useBarrelAccent))continue;
                     bool armour=material.name=="PrimaryPaint"||material.name=="SecondaryArmor";
                     if(!armour&&colour!=BattleTankAppearance.Accent(tank))continue;
                     var surface=new Surface{Renderer=renderer,Index=i};

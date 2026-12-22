@@ -71,7 +71,7 @@ namespace BattleCities.Multiplayer
         }
         public void Show()
         {
-            if(!panel)return;
+            if(!panel||Session.MenuMatchmaking)return;
             if(!Visible)previousSelection=EventSystem.current?EventSystem.current.currentSelectedGameObject:null;
             EnsureEventSystem();panel.SetActive(true);
             ConfigureController();openedFrame=Time.frameCount;
@@ -89,7 +89,11 @@ namespace BattleCities.Multiplayer
         private void Update()
         {
             if(!canvas||!Session)return;
+            if(Session.MenuMatchmaking){if(open.gameObject.activeSelf)open.gameObject.SetActive(false);return;}
             if(!replayGame&&SceneManager.GetActiveScene().name=="BattleCity")replayGame=UnityEngine.Object.FindAnyObjectByType<BattleGame>();
+#if UNITY_EDITOR
+            if (replayGame && replayGame.FoundryPractice) { open.gameObject.SetActive(false); return; }
+#endif
             if(replayGame&&(replayGame.IsReplaying||replayGame.HasMatchResult||replayGame.ResultsVisible))
             {open.gameObject.SetActive(false);if(Visible){panel.SetActive(false);ReleaseController();}return;}
             bool available=SceneManager.GetActiveScene().name!="Login";
@@ -145,6 +149,14 @@ namespace BattleCities.Multiplayer
             if(!editable&&codeKeypad.activeSelf)CloseRoomCodeKeypad();
             modeLabel.text=BattleModeRules.Label(match?match.Mode:Session.SelectedMode);
             regionLabel.text="REGION: "+Session.Region.ToUpperInvariant();mapLabel.text="MAP "+(match?match.Map:Session.SelectedMap).ToString("00");
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            int arena = match ? match.Map : CopperFoundryAssets.RequestedMap(Session.SelectedMode);
+            if (CopperFoundryAssets.IsArena(arena))
+            {
+                mapLabel.text=CopperFoundryAssets.Label(arena);
+                previousMap.interactable=nextMap.interactable=false;
+            }
+#endif
             roomLabel.text=connected?(Session.QuickMatching?"AUTOMATIC MATCH":"ROOM  "+Session.RoomCode):BattleModeRules.PlayerLimit(Session.SelectedMode)+" PLAYERS";
             roster.text=match?string.Join("   ",Enumerable.Range(0,4).Where(i=>match.Players[i]!=Fusion.PlayerRef.None).Select(i=>"P"+(i+1)+(i==match.LocalSlot?" (YOU)":"")+"  ♥ "+match.Participants[i].Lives)):"Co-op: defend together. Brawl: destroy the enemy base. CTF: capture three flags.";
             heading.text=ended&&BattleModeRules.IsTeamMode(match.Mode)?(match.Winner>=0?"TEAM "+(BattleSimulation.TeamForSlot(match.Winner)+1)+" WINS":"DRAW"):ended?(match.Mode==BattleMode.Versus?(match.Winner>=0?"PLAYER "+(match.Winner+1)+" WINS":"DRAW"):(match.Won?"STAGE CLEAR":"BASE LOST / TEAM ELIMINATED")):quick?"GET READY TO BATTLE":"BATTLE TOGETHER";
@@ -184,8 +196,9 @@ namespace BattleCities.Multiplayer
         private void EnsureEventSystem()
         {
             if(EventSystem.current)return;
-            var go=new GameObject("Multiplayer EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
-            go.transform.SetParent(transform,false);
+            // The lobby survives scene changes. Its fallback input system must not
+            // follow it back to MainMenu, which already has its own input module.
+            new GameObject("Multiplayer EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
         }
         private UnityEngine.UI.Text Label(Transform parent,string text,int size,TextAnchor alignment)
         {

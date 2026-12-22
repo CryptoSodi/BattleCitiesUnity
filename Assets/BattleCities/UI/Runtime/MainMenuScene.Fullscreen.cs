@@ -77,7 +77,7 @@ namespace BattleCities.UI
                 var savedFullscreen=content?content.Find("Web fullscreen"):null;
                 if(savedFullscreen)savedFullscreen.gameObject.SetActive(false);
                 var activeSettings=ActiveSettingsButton;
-                if(activeSettings&&fullscreenButton&&activeSettings.navigation.selectOnRight==fullscreenButton){var links=activeSettings.navigation;links.selectOnRight=startButton;activeSettings.navigation=links;}
+                if(activeSettings&&fullscreenButton&&activeSettings.navigation.selectOnRight==fullscreenButton){var links=activeSettings.navigation;links.selectOnRight=StartButton;activeSettings.navigation=links;}
                 if(psg1&&webSettingsButton&&statusBar&&navigation){
                     var navCorners=new Vector3[4];navigation.GetWorldCorners(navCorners);
                     var navBottom=content.InverseTransformPoint(navCorners[0]);
@@ -146,7 +146,7 @@ namespace BattleCities.UI
             if(webSettingsButton)Place((RectTransform)webSettingsButton.transform,right-size*2-8,y,size,size);
             fullscreenButton.FitSkin();
             var settings=ActiveSettingsButton;
-            fullscreenButton.navigation=new Navigation{mode=Navigation.Mode.Explicit,selectOnLeft=settings,selectOnDown=startButton};
+            fullscreenButton.navigation=new Navigation{mode=Navigation.Mode.Explicit,selectOnLeft=settings,selectOnDown=StartButton};
             if(settings){var links=settings.navigation;links.selectOnRight=fullscreenButton;settings.navigation=links;}
         }
     }

@@ -229,11 +229,26 @@ namespace BattleCities
             float safeTop=(1-safe.yMax/screenHeight)*pixelHeight/Mathf.Max(.001f,canvas.scaleFactor);
             for(int i=0;i<4;i++)
             {
-                var rect=(RectTransform)slots[i].transform;rect.anchorMin=rect.anchorMax=Vector2.one;
-                rect.anchoredPosition=new Vector2(-(6+BattleHudLayout.AndroidPowerupSlotWidth*.5f+(3-i)*(BattleHudLayout.AndroidPowerupSlotWidth+BattleHudLayout.AndroidPowerupGap))*scale,
-                    -layout.TopHeight*.5f*scale+safeTop);
-                rect.sizeDelta=new Vector2(BattleHudLayout.AndroidPowerupSlotWidth,layout.TopHeight)*scale;
-                slotIcons[i].rectTransform.sizeDelta=Vector2.one*BattleHudLayout.AndroidPowerupIconSize*scale;
+                var rect=(RectTransform)slots[i].transform;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                if(game.IsFoundry)
+                {
+                    var box=BattleHud.FoundrySlot(layout,safe.width/screenWidth*layout.Width,i);
+                    rect.anchorMin=rect.anchorMax=Vector2.up;
+                    float headerInset=Mathf.Min(safeTop,layout.TopHeight*scale);
+                    rect.anchoredPosition=new Vector2(box.center.x*scale,headerInset-box.center.y*scale);
+                    rect.sizeDelta=box.size*scale;
+                    slotIcons[i].rectTransform.sizeDelta=Vector2.one*Mathf.Min(BattleHudLayout.AndroidPowerupIconSize,box.width)*scale;
+                }
+                else
+#endif
+                {
+                    rect.anchorMin=rect.anchorMax=Vector2.one;
+                    rect.anchoredPosition=new Vector2(-(6+BattleHudLayout.AndroidPowerupSlotWidth*.5f+(3-i)*(BattleHudLayout.AndroidPowerupSlotWidth+BattleHudLayout.AndroidPowerupGap))*scale,
+                        -layout.TopHeight*.5f*scale+safeTop);
+                    rect.sizeDelta=new Vector2(BattleHudLayout.AndroidPowerupSlotWidth,layout.TopHeight)*scale;
+                    slotIcons[i].rectTransform.sizeDelta=Vector2.one*BattleHudLayout.AndroidPowerupIconSize*scale;
+                }
                 var badge=(RectTransform)slotBadges[i].transform;
                 badge.anchoredPosition=new Vector2(16,13)*scale;badge.sizeDelta=Vector2.one*18*scale;
                 slotCounts[i].rectTransform.sizeDelta=new Vector2(22,20)*scale;slotCounts[i].fontSize=14*scale;

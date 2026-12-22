@@ -12,6 +12,31 @@ namespace BattleCities
     public sealed partial class BattleGame
     {
         bool authoringPreview;
+        FoundryDraftView draftFoundry;
+        bool HasDraftDeck => draftFoundry && draftFoundry.HasDeck;
+
+        // Match the indoor arena without carrying its weather into another draft.
+        void TickFoundryWeather(float dt)
+        {
+            var saved=(weather.Clouds,weather.Rain,weather.Cycle,weather.TimeOfDay);
+            try
+            {
+                weather.Clouds=weather.Rain=weather.Cycle=false;
+                weather.TimeOfDay=.435f;
+                weather.Tick(dt,Simulation.Width/64f,Simulation.Height/64f,sun,reflections);
+                FoundryView.LightDeck(sun);
+            }
+            finally { (weather.Clouds,weather.Rain,weather.Cycle,weather.TimeOfDay)=saved; }
+        }
+
+        void BuildFoundryDraft(MapData map)
+        {
+            draftFoundry=null;
+            if (!LevelEditorPlaytest.IsActive || IsOnline || IsFoundry || tvReplay) return;
+            var saved=UnityEditor.SessionState.GetString(LevelEditorPlaytest.Key+"Draft","{}");
+            var layout=FoundryLayout.Read(Newtonsoft.Json.Linq.JObject.Parse(saved)["editor"]?["foundry"],map);
+            draftFoundry=FoundryDraftView.Build(stageRoot,Simulation,layout,particleMaterial);
+        }
 
         // Calls the same ground, shoreline, region-fragment and prop builders as gameplay.
         // The inactive carrier never runs Awake, input, economy, combat or the HUD.
@@ -34,6 +59,7 @@ namespace BattleCities
                 builder.pavement = builder.Material(new Color(.58f,.58f,.51f));
                 builder.paint = builder.Material(new Color(.82f,.81f,.65f));
                 builder.water = RemoteGameArt.Load<BattleVisualAssets>("BattleVisualAssets").WaterMaterial;
+                builder.draftFoundry=FoundryDraftView.Build(root,builder.Simulation,document.FoundryPlan(),null);
                 builder.BuildParts(); builder.BuildGround(map); builder.BuildEnvironment(map); builder.BuildStageLights(map); builder.RebuildTerrain();
                 foreach (var batch in builder.batches)
                 {

@@ -50,14 +50,14 @@ namespace BattleCities
             return renderer.gameObject.name;
         }
 
-        public static bool TrySurface(TankState tank,string part,string material,out Color color,out bool lens,BattleSimulation simulation=null)
+        public static bool TrySurface(TankState tank,string part,string material,out Color color,out bool lens,BattleSimulation simulation=null,bool useBarrelAccent=true)
         {
             lens=false;color=default;
+            // Keep the optional role stripe separate from the body and warning lights.
+            bool accentTrim=useBarrelAccent&&!tank.Player&&part=="Barrel"&&(tank.Tier==1||tank.Tier==2);
             if(material=="PrimaryPaint")
             {
-                // Fast-shell NPCs reuse the barrel's existing painted sleeve for a readable weapon accent.
-                // DarkMetal/BareSteel mechanics and all player barrels retain their authored treatment.
-                color=!tank.Player&&(tank.Tier==1||tank.Tier==2)&&part=="Barrel"?Accent(tank):Primary(tank,simulation);return true;
+                color=accentTrim?Accent(tank):Primary(tank,simulation);return true;
             }
             if(material=="SecondaryArmor"){color=Secondary(tank,simulation);return true;}
             if(tank.Player)return false;
@@ -67,14 +67,14 @@ namespace BattleCities
                 color=Accent(tank);lens=true;return true;
             }
             if(material=="AmberSignal" || (tank.Drop&&part=="Hatch"&&material=="DarkMetal") ||
-                (material=="BareSteel" && ((tank.Drop&&part=="Hatch") || ((tank.Tier==1||tank.Tier==2)&&part=="Barrel"))))
+                (material=="BareSteel" && ((tank.Drop&&part=="Hatch") || accentTrim)))
             {color=Accent(tank);return true;}
             return false;
         }
 
-        public static Material Surface(Material source,string part,TankState tank,Dictionary<string,Material> cache,List<Material> owned,BattleSimulation simulation=null)
+        public static Material Surface(Material source,string part,TankState tank,Dictionary<string,Material> cache,List<Material> owned,BattleSimulation simulation=null,bool useBarrelAccent=true)
         {
-            if(!source||!TrySurface(tank,part,source.name,out var color,out var lens,simulation))return source;
+            if(!source||!TrySurface(tank,part,source.name,out var color,out var lens,simulation,useBarrelAccent))return source;
             bool glow=GlowingArmour(tank,source.name);
             string key=source.GetEntityId()+":"+ColorUtility.ToHtmlStringRGBA(color)+":"+lens+":"+glow;
             if(cache.TryGetValue(key,out var existing)&&existing)return existing;
@@ -93,14 +93,14 @@ namespace BattleCities
             cache[key]=material;owned.Add(material);return material;
         }
 
-        public static void Apply(GameObject model,TankState tank,Dictionary<string,Material> cache,List<Material> owned,BattleSimulation simulation=null)
+        public static void Apply(GameObject model,TankState tank,Dictionary<string,Material> cache,List<Material> owned,BattleSimulation simulation=null,bool useBarrelAccent=true)
         {
             foreach(var renderer in model.GetComponentsInChildren<Renderer>(true))
             {
                 var materials=renderer.sharedMaterials;bool changed=false;
                 for(int i=0;i<materials.Length;i++)
                 {
-                    var result=Surface(materials[i],Part(renderer),tank,cache,owned,simulation);
+                    var result=Surface(materials[i],Part(renderer),tank,cache,owned,simulation,useBarrelAccent);
                     changed|=result!=materials[i];materials[i]=result;
                 }
                 if(changed)renderer.sharedMaterials=materials;

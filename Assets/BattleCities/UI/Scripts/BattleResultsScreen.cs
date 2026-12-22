@@ -37,6 +37,16 @@ namespace BattleCities.UI
         static readonly Color Navy = new Color32(6,29,54,255), Line = new Color32(62,108,130,86);
         static readonly float[] Edges = { 0, .09f, .43f, .51f, .59f, .67f, .75f, .85f, 1 };
 
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+        public void StyleFoundry()
+        {
+            title.text="COPPER FOUNDRY RESULTS";
+            header.GetComponent<Image>().color = new Color(.55f,.66f,.74f);
+            root.GetComponent<Image>().color = new Color(.60f,.66f,.78f);
+            footer.GetComponent<Image>().color = new Color(1,.82f,.63f);
+        }
+
+#endif
         public void Show(BattleResultsData report, Action onContinue, Action onBack)
         {
             data = report; continueAction = onContinue; backAction = onBack;
@@ -90,12 +100,12 @@ namespace BattleCities.UI
             Label("Title", tableHeading, ScreenContent.Text("battle-results","player-results-50395e","PLAYER RESULTS"), 35, TextAlignmentOptions.MidlineLeft);
             playerCount = Label("Count", tableHeading, "", 28, TextAlignmentOptions.MidlineRight);
             columns = Panel("Columns", table, null);
-            string[] captions = { "RANK", "PLAYER", "I", "II", "III", "IV", "BONUS", "POINTS" };
-            for (int i=0;i<8;i++)
+            string[] captions = { "RANK", "PLAYER", null, null, null, null, "BONUS", "POINTS" };
+            for (int i=0;i<captions.Length;i++)
             {
                 var cell = Panel("Column " + i, columns, null);
-                Label("Caption", cell, captions[i], 25);
-                if (i>=2 && i<=5) Icon("Tank", cell, art.tanks[i-2]);
+                if (captions[i] == null) Icon("Tank", cell, art.tanks[i-2]);
+                else Label("Caption", cell, captions[i], 25);
             }
             Rule(columns, "Top"); Rule(columns, "Bottom");
             var scroll = Panel("Rows", table, null).gameObject.AddComponent<ScrollRect>();
@@ -219,14 +229,27 @@ namespace BattleCities.UI
             }
             float tw=table.rect.width,th=table.rect.height,inner=tw-16;
             Place(tableHeading,8,8,inner,50);Place((RectTransform)tableHeading.Find("Title"),narrowWeb?4:18,0,inner*(narrowWeb?.57f:.66f),50);Place(playerCount.rectTransform,inner*(narrowWeb?.60f:.69f),0,inner*(narrowWeb?.38f:.29f),50);
-            Place(columns,8,58,inner,84);Place((RectTransform)columns.Find("Top"),0,0,inner,1);Place((RectTransform)columns.Find("Bottom"),0,83,inner,1.5f);
-            for(int i=0;i<8;i++)
+            float columnHeight=Mathf.Clamp(inner*.06f,44,84);
+            Place(columns,8,58,inner,columnHeight);
+            Place((RectTransform)columns.Find("Top"),0,0,inner,1);
+            Place((RectTransform)columns.Find("Bottom"),0,columnHeight-1.5f,inner,1.5f);
+            for(int i=0;i<Edges.Length-1;i++)
             {
-                var cell=(RectTransform)columns.Find("Column "+i);Place(cell,inner*Edges[i],0,inner*(Edges[i+1]-Edges[i]),84);
-                var caption=(RectTransform)cell.Find("Caption");var captionText=caption.GetComponent<TMP_Text>();if(captionText)captionText.fontSizeMin=narrowWeb?8:captionText.fontSizeMax*.66f;if(i>=2&&i<=5){Place((RectTransform)cell.Find("Tank"),cell.rect.width*.2f,5,cell.rect.width*.6f,49);Place(caption,0,53,cell.rect.width,28);}else Place(caption,3,5,cell.rect.width-6,74);
+                var cell=(RectTransform)columns.Find("Column "+i);
+                Place(cell,inner*Edges[i],0,inner*(Edges[i+1]-Edges[i]),columnHeight);
+                var tank=cell.Find("Tank") as RectTransform;
+                if(tank)
+                {
+                    Fit(tank,.08f,.10f,.84f,.80f);
+                    continue;
+                }
+                var caption=cell.Find("Caption").GetComponent<TMP_Text>();
+                caption.fontSizeMin=narrowWeb?8:caption.fontSizeMax*.66f;
+                Place(caption.rectTransform,3,5,cell.rect.width-6,columnHeight-10);
             }
-            Place((RectTransform)viewport.parent,8,142,inner,th-150);Canvas.ForceUpdateCanvases();
-            float rh=Mathf.Max(ScreenContent.Number("battle-results","row-min-height",108f),(th-150)/4);
+            float rowsTop=58+columnHeight, rowsHeight=th-rowsTop-8;
+            Place((RectTransform)viewport.parent,8,rowsTop,inner,rowsHeight);Canvas.ForceUpdateCanvases();
+            float rh=Mathf.Max(ScreenContent.Number("battle-results","row-min-height",108f),rowsHeight/4);
             foreach(var row in rows)
             {
                 row.Root.GetComponent<LayoutElement>().preferredHeight=rh;

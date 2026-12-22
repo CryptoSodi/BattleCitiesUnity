@@ -31,7 +31,7 @@ namespace BattleCities.Tests
         static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
         static MapData Map()=>new MapData {field=new FieldData{widthTiles=13,heightTiles=13},terrain=new BattleCities.Core.TerrainData { regions=new[]{new Region{type="ice",x=64,y=320,width=192,height=64},new Region{type="brick",x=300,y=200,width=64,height=32}} },
             spawn=new SpawnData {player=new SpawnGroup{locations=new[]{new Point{x=128,y=720}}},enemy=new SpawnGroup{locations=new[]{new Point{x=352,y=0}},list=Enumerable.Range(0,40).Select(i=>new EnemySpec{tier="abcd"[i%4].ToString(),drop=i%3==0}).ToArray()}},@base=new BaseData{x=352,y=736}};
-        public static BattleReplay Fixture(BattleMode mode=BattleMode.Offline,int startControlVersion=1)
+        public static BattleReplay Fixture(BattleMode mode=BattleMode.Offline,int startControlVersion=BattleSimulation.CurrentStartControlVersion)
         {
             var map=Map();var sim=new BattleSimulation(map);sim.SetReplaySeed(87654321);
             var configuration=sim.ReplayConfiguration();configuration.startControlVersion=startControlVersion;sim.ApplyReplayConfiguration(configuration);
@@ -55,9 +55,40 @@ namespace BattleCities.Tests
             }
             recorder.Finish("aborted");return recorder.Data;
         }
+        static void CheckSpawnShields()
+        {
+            var idle=new Dictionary<int,Command>();
+            foreach(var mode in new[]{BattleMode.Offline,BattleMode.Coop,BattleMode.Versus,BattleMode.TeamBattle})
+            {
+                var map=Map();
+                if(mode==BattleMode.TeamBattle)map.rivalBase=new BaseData{x=352,y=0};
+                var sim=new BattleSimulation(map){DisableEnemyFire=true,Freeze=999};
+                int count=mode==BattleMode.Offline?1:mode==BattleMode.TeamBattle?4:2;
+                if(mode!=BattleMode.Offline)
+                {
+                    sim.ConfigureMultiplayer(mode);
+                    for(int i=0;i<count;i++)sim.SetParticipant(i,true);
+                    sim.BeginMatch();
+                }
+                void Step(){if(sim.IsMultiplayer)sim.StepMultiplayer(idle);else sim.Step(default);}
+                var players=sim.Tanks.Where(t=>t.Player).ToArray();
+                Check(players.Length==count && players.All(t=>t.Shield==1.5f),"Opening shields: "+mode);
+                for(int i=0;i<89;i++)Step();
+                Check(players.All(t=>t.Shield>0),"Shield ended early: "+mode);
+                Step();Step();
+                Check(players.All(t=>t.Shield==0),"Shield outlasted the opening: "+mode);
+                sim.Kill(sim.Player);
+                for(int i=0;i<120 && sim.Player==null;i++)Step();
+                Check(sim.Player!=null && sim.Player.Shield==3.5f,"Respawn shield: "+mode);
+                sim.ApplyPowerupForSlot("shield",0);
+                Check(sim.Player.Shield==10,"Shield power-up: "+mode);
+            }
+        }
+
         public static void Run()
         {
             ReplayHashChecks.Run();
+            CheckSpawnShields();
             var immediate=new BattleSimulation(Map());
             float startY=immediate.Player.Y;int shots=0;immediate.ShotFired+=_=>shots++;
             Check(immediate.CanAcceptPlayerFire&&immediate.CanUseSecondary,"New solo battles accept fire and special input immediately");
@@ -127,9 +158,14 @@ namespace BattleCities.Tests
             }
             foreach(var mode in new[]{BattleMode.Offline,BattleMode.Coop})
             {
-                var legacy=new ReplayPlayer(ReplayJson.Read(ReplayJson.Write(Fixture(mode,0))));
-                while(!legacy.Complete&&legacy.Error==null)legacy.Step();
-                Check(legacy.Complete,"Legacy start timing replay mismatch ("+mode+"): "+legacy.Error);
+                foreach(int version in new[]{0,1})
+                {
+                    var legacy=new ReplayPlayer(ReplayJson.Read(ReplayJson.Write(Fixture(mode,version))));
+                    legacy.Step();
+                    Check(legacy.Simulation.Player.Shield>3.4f,"Archived opening shield: "+mode);
+                    while(!legacy.Complete&&legacy.Error==null)legacy.Step();
+                    Check(legacy.Complete,"Legacy start timing replay mismatch ("+mode+", v"+version+"): "+legacy.Error);
+                }
             }
             var source=Fixture();
             var changed=ReplayJson.Copy(source);changed.checkpoints[1].stateHash=new string('0',64);

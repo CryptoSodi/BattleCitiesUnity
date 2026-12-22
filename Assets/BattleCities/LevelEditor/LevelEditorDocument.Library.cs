@@ -55,7 +55,7 @@ namespace BattleCities.LevelEditor
                 foreach (var element in group)
                 {
                     if (!string.IsNullOrEmpty(element.SourceId) || !string.IsNullOrEmpty(element.DesignNotes))
-                        records.Add(new JObject { ["kind"]=group.Key.ToString(), ["index"]=index, ["id"]=element.SourceId, ["notes"]=element.DesignNotes });
+                        records.Add(new JObject { ["kind"]=group.Key.ToString(), ["index"]=index, ["id"]=element.SourceId ?? "", ["notes"]=element.DesignNotes ?? "" });
                     index++;
                 }
             }

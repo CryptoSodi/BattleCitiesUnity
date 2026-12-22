@@ -48,6 +48,9 @@ namespace BattleCities
             string name = PlayerPrefs.GetString("battlecities.playerName", PlayerPrefs.GetString("battlecities.guestName", "GUEST PLAYER"));
             int high = PlayerPrefs.GetInt(BattlePreparation.OwnerProvider == "guest" ? "battlecities.guestHighScore" : "battlecities.highScore", 0);
             resultsScreen.Show(BattleResultsData.Capture(Simulation, name, high), ContinueResults, LeaveResults);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (IsFoundry) resultsScreen.StyleFoundry();
+#endif
             if (IsRankedMatch)
             {
                 BattleReplayService.RankedStatusChanged += UpdateRankedFooter;
@@ -67,6 +70,13 @@ namespace BattleCities
         {
             BattleReplayService.RankedStatusChanged -= UpdateRankedFooter;
             if (resultsScreen) resultsScreen.Hide();
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (resultsScreen && IsFoundry)
+            {
+                Destroy(resultsScreen.gameObject);
+                resultsScreen=null;
+            }
+#endif
             if (endTransition) endTransition.Hide();
             reportedSimulation = null;
             transitioningSimulation = null;
@@ -79,6 +89,9 @@ namespace BattleCities
         void ContinueResults()
         {
             if (!HasMatchResult) return;
+#if UNITY_EDITOR
+            if (FoundryPractice) { PracticeArena(false,TestArenaId); return; }
+#endif
             if (LevelEditor.LevelEditorPlaytest.IsActive) { LeaveResults(); return; }
             if (IsOnline && Simulation.Won && !Simulation.IsPvp && Stage < 35)
             {

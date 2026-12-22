@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using BattleCities.Core;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -11,6 +12,7 @@ namespace BattleCities.UI
         int launchStage=1;
         public void OpenRestart(int tier,int stage)
         {
+            SelectedMode = BattleMode.Offline;
             Open();selected=Mathf.Clamp(tier,0,3);launchStage=Mathf.Clamp(stage,1,35);
             if(pendingFuel!=null)selected=(int)pendingFuel["tankTier"];
             ShowPage(true);Focus(proceed);
@@ -70,7 +72,9 @@ namespace BattleCities.UI
             string owner=(string)account["playerId"],requestId=(string)pendingFuel["requestId"];
             busy=true;status.text="CONFIRMING FUEL...";UpdateView();bool confirmed=false,insufficient=false;
             var debit=(JObject)pendingFuel.DeepClone();
-            if(!MainMenuApiClient.IsMagicBlock&&((string)account["provider"]??api.LastPlayer?.provider)=="wallet")
+            // A cancelled search can reuse its fuel receipt. Only send request fields.
+            debit.Remove("rankedOffer");
+            if(SelectedMode==BattleMode.Offline&&!MainMenuApiClient.IsMagicBlock&&((string)account["provider"]??api.LastPlayer?.provider)=="wallet")
             {
                 debit["rankedStage"]=launchStage;
                 debit["rankedBuild"]=Application.version;
@@ -103,9 +107,10 @@ namespace BattleCities.UI
         {
             if(launchRequested)return;
             launchRequested=true;
+            bool ranked = SelectedMode == BattleMode.Offline && YesLoadout(pendingFuel?["rankedOffer"]);
             BattlePreparation.Set(selected,api.BaseUrl,(string)account?["playerId"]??api.LastPlayer?.id,
-                (string)account?["provider"]??api.LastPlayer?.provider,(string)pendingFuel?["requestId"],stage:launchStage,rankedStart:YesLoadout(pendingFuel?["rankedOffer"]));
-            status.text=YesLoadout(pendingFuel?["rankedOffer"])?"RANKED CAMPAIGN":"DEPLOYING...";UpdateView();
+                (string)account?["provider"]??api.LastPlayer?.provider,(string)pendingFuel?["requestId"],stage:launchStage,rankedStart:ranked);
+            status.text=ranked?"RANKED CAMPAIGN":"DEPLOYING...";UpdateView();
 #if UNITY_EDITOR
             if(EditorLaunchOverride!=null){EditorLaunchOverride();return;}
 #endif

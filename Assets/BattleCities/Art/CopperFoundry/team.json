@@ -1,0 +1,29 @@
+{
+  "field": {"widthTiles":13,"heightTiles":13},
+  "terrain": {
+    "regions": [
+      {"type":"steel","x":320,"y":320,"width":192,"height":192,"damage":{"invulnerable":true}},
+      {"type":"lava","x":0,"y":320,"width":128,"height":192},
+      {"type":"lava","x":704,"y":320,"width":128,"height":192},
+      {"type":"steel","x":352,"y":160,"width":128,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":352,"y":608,"width":128,"height":64,"damage":{"invulnerable":true}},
+      {"type":"brick","x":96,"y":160,"width":176,"height":32},
+      {"type":"brick","x":96,"y":640,"width":176,"height":32},
+      {"type":"brick","x":560,"y":160,"width":176,"height":32},
+      {"type":"brick","x":560,"y":640,"width":176,"height":32},
+      {"type":"brick","x":240,"y":192,"width":32,"height":64},
+      {"type":"brick","x":240,"y":576,"width":32,"height":64},
+      {"type":"brick","x":560,"y":192,"width":32,"height":64},
+      {"type":"brick","x":560,"y":576,"width":32,"height":64}
+    ]
+  },
+  "ground": {"regions":[{"type":"road","x":0,"y":0,"width":832,"height":832}]},
+  "objects": [],
+  "lights": [],
+  "spawn": {
+    "player": {"locations":[{"x":256,"y":768}]},
+    "enemy": {"locations":[{"x":0,"y":0},{"x":768,"y":0}],"list":[]}
+  },
+  "base": {"x":352,"y":736},
+  "rivalBase": {"x":352,"y":0}
+}

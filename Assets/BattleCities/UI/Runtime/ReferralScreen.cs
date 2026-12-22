@@ -231,9 +231,9 @@ namespace BattleCities.UI
         void RefreshNavigation()
         {
             if(!IsOpen)return;
-            primary.GetComponent<ReferralActionVisual>().Refresh();
-            secondary.GetComponent<ReferralActionVisual>().Refresh();
-            paste.GetComponent<ReferralActionVisual>().Refresh();
+            primary.GetComponent<MenuActionVisual>().Refresh();
+            secondary.GetComponent<MenuActionVisual>().Refresh();
+            paste.GetComponent<MenuActionVisual>().Refresh();
             Psg1UiNavigation.Rows(new Selectable[]{input,paste},new Selectable[]{primary,secondary});
         }
         RectTransform Panel(string name,Transform parent,Sprite sprite)
@@ -251,7 +251,7 @@ namespace BattleCities.UI
             var rect=Panel(name,parent,art.tankCostButton);Fit(rect,bounds);var image=rect.GetComponent<Image>();image.raycastTarget=true;
             var button=rect.gameObject.AddComponent<Button>();button.targetGraphic=image;button.transition=Selectable.Transition.None;button.onClick.AddListener(action);
             var caption=Label("Caption",rect,"",new Rect(.04f,.04f,.92f,.92f),34,ArcadeTextTreatment.PrizeAmount);
-            rect.gameObject.AddComponent<ReferralActionVisual>().Configure(art.tankCostButton,art.tankCostButtonSelected,art.tankCostButtonLocked,caption,styles);return button;
+            rect.gameObject.AddComponent<MenuActionVisual>().Configure(art.tankCostButton,art.tankCostButtonSelected,art.tankCostButtonLocked,caption,styles);return button;
         }
         static void Fit(RectTransform rect,Rect b){rect.pivot=new Vector2(.5f,.5f);rect.anchorMin=new Vector2(b.x,1-b.y-b.height);rect.anchorMax=new Vector2(b.x+b.width,1-b.y);rect.offsetMin=rect.offsetMax=Vector2.zero;}
         void OnDestroy(){styles.Dispose();}
@@ -268,33 +268,5 @@ namespace BattleCities.UI
             if(image&&image.sprite&&image.sprite.border.x>0&&image.rectTransform.rect.height>0)
                 TvTitleHeaderLayout.FitSkin(image,image.rectTransform.rect.height,.18f);
         }
-    }
-
-    public sealed class ReferralActionVisual : MonoBehaviour, ISelectHandler, IDeselectHandler, IPointerEnterHandler, IPointerExitHandler
-    {
-        Sprite normal,selected,disabled;TMP_Text caption;ArcadeTextStyles styles;Button button;bool focused,hovered;
-        public void Configure(Sprite normalSprite,Sprite selectedSprite,Sprite disabledSprite,TMP_Text text,ArcadeTextStyles textStyles)
-        {normal=normalSprite;selected=selectedSprite;disabled=disabledSprite;caption=text;styles=textStyles;button=GetComponent<Button>();Refresh();}
-        public void Refresh()
-        {
-            if(!button)return;
-            bool active=button.interactable&&(focused||hovered);
-            button.image.sprite=!button.interactable&&disabled?disabled:active?selected:normal;
-            button.image.color=Color.white;
-            FitSkin();
-            styles.ApplyCleanButton(caption,active);
-        }
-        void FitSkin()
-        {
-            if(!button||!button.image||!button.image.sprite)return;
-            float height=button.image.rectTransform.rect.height;
-            if(height>0)TvTitleHeaderLayout.FitSkin(button.image,height);
-        }
-        void OnRectTransformDimensionsChange(){FitSkin();}
-        public void OnSelect(BaseEventData e){focused=true;Refresh();}
-        public void OnDeselect(BaseEventData e){focused=false;Refresh();}
-        public void OnPointerEnter(PointerEventData e){hovered=true;Refresh();}
-        public void OnPointerExit(PointerEventData e){hovered=false;Refresh();}
-        void OnDisable(){focused=hovered=false;}
     }
 }

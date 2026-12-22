@@ -19,6 +19,11 @@ namespace BattleCities
             FinishRecording();replayPlayer=null;NetworkMatch=match;loadingOnline=true;
             try
             {
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                if (mode == BattleMode.TeamBattle && CopperFoundryAssets.IsArena(stage))
+                    LoadFoundry(stage);
+                else
+#endif
                 if(BattleModeRules.IsTeamMode(mode))LoadStageMap(1,Newtonsoft.Json.JsonConvert.DeserializeObject<MapData>(Resources.Load<TextAsset>("Maps/01-team").text));
                 else LoadStage(stage);Simulation.ConfigureMultiplayer(mode);Simulation.RecordVisualEvents();
                 if(previous!=null)Simulation.ContinueCampaignFrom(previous);

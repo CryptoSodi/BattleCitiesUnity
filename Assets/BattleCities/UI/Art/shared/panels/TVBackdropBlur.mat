@@ -46,7 +46,7 @@ Material:
     - _UseUIAlphaClip: 0
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}
-    - _GlassRect: {r: -601.5536, g: -344.20932, b: 950.66626, a: 699.00006}
-    - _GlassUVRect: {r: 0.23297016, g: 0.20814764, b: 0.42200103, a: 0.59267664}
+    - _GlassRect: {r: -601.55365, g: -344.2094, b: 950.6664, a: 699.0001}
+    - _GlassUVRect: {r: 0.24572219, g: 0.22208504, b: 0.40184835, a: 0.5643733}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

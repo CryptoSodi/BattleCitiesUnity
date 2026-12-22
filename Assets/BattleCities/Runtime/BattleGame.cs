@@ -110,7 +110,15 @@ namespace BattleCities
             particleMaterial.SetFloat("_Surface",1);particleMaterial.SetFloat("_Blend",0);particleMaterial.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);particleMaterial.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);particleMaterial.SetFloat("_ZWrite",0);particleMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");particleMaterial.renderQueue=3000;
             var tex=new Texture2D(32,32,TextureFormat.RGBA32,false);tex.name="Soft tank dust";
             for(int y=0;y<32;y++)for(int x=0;x<32;x++){float a=Mathf.Clamp01(1-Vector2.Distance(new Vector2(x,y),new Vector2(15.5f,15.5f))/15.5f);tex.SetPixel(x,y,new Color(1,1,1,a*a));}tex.Apply();particleMaterial.SetTexture("_BaseMap",tex);
-            effects=gameObject.AddComponent<BattleAnimations>();debris=gameObject.AddComponent<BattleDebris>();weather=gameObject.AddComponent<BattleWeather>();weather.ApplyGlobalLighting=!tvReplay;BuildParts();SetupLighting();if(tvReplay)PlayReplay(tvReplayData);else LoadStage(!tvReplay&&BattlePreparation.Ready?BattlePreparation.StartStage:Stage);
+            effects=gameObject.AddComponent<BattleAnimations>();debris=gameObject.AddComponent<BattleDebris>();weather=gameObject.AddComponent<BattleWeather>();weather.ApplyGlobalLighting=!tvReplay;BuildParts();SetupLighting();
+            var session=Multiplayer.BattleSession.Instance;
+            if(tvReplay)PlayReplay(tvReplayData);
+            else if(session && session.EnteringArena)
+            {
+                // Bind directly to the matched map. Do not initialize a solo stage or replay first.
+                if(session.Match && session.Match.Object && session.Match.Object.IsValid)session.Match.BindArena(this);
+            }
+            else LoadStage(BattlePreparation.Ready?BattlePreparation.StartStage:Stage);
         }
         private void ConfigureGameplayInput()
         {
@@ -205,7 +213,17 @@ namespace BattleCities
             Simulation.ShotFired+=OnShotFired;
             Simulation.TankDestroyed+=t=>{if(actors.TryGetValue(t.Id,out var dead))debris.Tank(dead.Model,World(t.X,t.Y,.3f));effects.Burst(World(t.X,t.Y,.35f),1.3f);if(CameraShake)trauma=.3f;};
             Simulation.BaseDestroyed+=()=>{effects.Burst(World(Simulation.BaseBounds.X+32,Simulation.BaseBounds.Y+32,.35f),1.7f);if(CameraShake)trauma=.6f;Destroy(eagle);eagle=Instantiate(RuinedEagleModel,World(Simulation.BaseBounds.X+32,Simulation.BaseBounds.Y+32,.1f),Quaternion.Euler(0,180,0),stageRoot);eagleTint=eagle.AddComponent<EagleNightTint>();eagleTint.SetDarkness(weather.Darkness);Shadows(eagle);};
-            BuildGround(map);BuildEnvironment(map);BuildStageLights(map);RebuildTerrain();
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            SelectFoundryPresentation(map);
+#if UNITY_EDITOR
+            BuildFoundryDraft(map);
+#endif
+            if (!IsFoundry)
+#endif
+            {
+                BuildGround(map);BuildEnvironment(map);BuildStageLights(map);
+            }
+            RebuildTerrain();
             eagle=Instantiate(EagleModel,World(Simulation.BaseBounds.X+32,Simulation.BaseBounds.Y+32,.1f),Quaternion.Euler(0,180,0),stageRoot);
             eagleTint=eagle.AddComponent<EagleNightTint>();eagleTint.SetDarkness(weather.Darkness);
             if(Simulation.RivalBaseAlive)
@@ -214,6 +232,10 @@ namespace BattleCities
                 rivalEagleTint=rivalEagle.AddComponent<EagleNightTint>();Shadows(rivalEagle);
                 Simulation.RivalBaseDestroyed+=()=>{effects.Burst(World(Simulation.RivalBaseBounds.X+32,Simulation.RivalBaseBounds.Y+32,.35f),1.7f);Destroy(rivalEagle);rivalEagle=Instantiate(RuinedEagleModel,World(Simulation.RivalBaseBounds.X+32,Simulation.RivalBaseBounds.Y+32,.1f),Quaternion.identity,stageRoot);rivalEagleTint=rivalEagle.AddComponent<EagleNightTint>();Shadows(rivalEagle);};
             }
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            // Keep both standard HQ models facing the Foundry camera.
+            if (IsFoundry && rivalEagle) rivalEagle.transform.rotation = eagle.transform.rotation;
+#endif
             Shadows(eagle);cameraTarget=World(Simulation.Width/2,Simulation.Height/2);SyncActors(0);UpdateCamera(1);weather.Tick(0,Simulation.Width/64f,Simulation.Height/64f,sun,reflections);if(tvReplay)IsolateTvReplayVisuals();reflections.RenderProbe();
             lastSimulationFrameTime=Time.realtimeSinceStartupAsDouble;
             BeginRecording(map,previousCampaign!=null&&replayArchive?.rankedStart==true?replayArchive:null);
@@ -224,6 +246,15 @@ namespace BattleCities
         private void BuildGround(MapData map)
         {
             float w=Simulation.Width/64f,h=Simulation.Height/64f;
+#if UNITY_EDITOR
+            if (HasDraftDeck)
+            {
+                BattleGroundSurface.Create(stageRoot,"Steel plate deck",new Rect(-32,-h-16,w+64,h+32),-.025f,draftFoundry.Floor,Simulation.Terrain);
+                BuildGroundSurfaces(map);
+                BuildTerrainSurfaces();
+                return;
+            }
+#endif
             Material groundMat=street;
             if(Stage!=1){groundMat=Material(Color.white);groundMat.mainTexture=GroundTextures[(Stage-1)%4];groundMat.mainTextureScale=new Vector2(w/2,h/2);}
             BattleGroundSurface.Create(stageRoot,"Ground",new Rect(0,-h,w,h),-.025f,groundMat,Simulation.Terrain);
@@ -246,9 +277,21 @@ namespace BattleCities
         }
         private void RebuildTerrain()
         {
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            foundry?.SyncTerrain();
+#if UNITY_EDITOR
+            if (draftFoundry) draftFoundry.SyncTerrain();
+#endif
+#endif
             batches.Clear();var grouped=new Dictionary<Part,List<Matrix4x4>>();
             foreach(var wall in Simulation.Terrain)
             {
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                if (foundry != null && foundry.Replaces(wall)) continue;
+#if UNITY_EDITOR
+                if (draftFoundry && draftFoundry.Replaces(wall)) continue;
+#endif
+#endif
                 if(!wall.Alive)continue;var b=wall.Bounds;List<Part> parts;Matrix4x4 placement;
                 if(wall.Brick){int x=Mathf.FloorToInt(b.X/16)%4,z=Mathf.FloorToInt(b.Y/16)%4;parts=brickParts[x+","+z];placement=Matrix4x4.TRS(World(Mathf.Floor(b.X/64)*64+32,Mathf.Floor(b.Y/64)*64+32,.415f-.79094963f),Quaternion.Euler(0,180,0),Vector3.one);}
                 else if(wall.Type=="steel"){parts=steelParts;placement=Matrix4x4.TRS(World(b.X+b.W/2,b.Y+b.H/2),Quaternion.Euler(0,180,0),new Vector3(b.W/32,1,b.H/32));}
@@ -290,13 +333,24 @@ namespace BattleCities
                 Simulation.DisableEnemyFire=!EnemyFire;
                 if(IsOnline)accumulator=0;
                 int steps=0;
-                while(accumulator>=BattleSimulation.StepSeconds&&steps++<BattleBackgroundTiming.MaxStepsPerFrame&&!Simulation.Won&&!Simulation.Lost){if(gameplayFocused&&simulationDt<.25f)QueuePrimaryCommand(ref cmd);cmd.SecondaryFire=secondaryQueued;secondaryQueued=false;StepRecorded(cmd);accumulator-=BattleSimulation.StepSeconds;}
+                while(accumulator>=BattleSimulation.StepSeconds&&steps++<BattleBackgroundTiming.MaxStepsPerFrame&&!Simulation.Won&&!Simulation.Lost){if(gameplayFocused&&simulationDt<.25f)QueuePrimaryCommand(ref cmd);cmd.SecondaryFire=secondaryQueued;secondaryQueued=false;
+#if UNITY_EDITOR
+                    if (FoundryPractice) StepPractice(cmd);
+                    else
+#endif
+                        StepRecorded(cmd);
+                    accumulator-=BattleSimulation.StepSeconds;
+                }
                 if(Simulation.Won||Simulation.Lost)accumulator=0;
             }
             else secondaryQueued=false;
             }
             if(SystemInfo.graphicsDeviceType==GraphicsDeviceType.Null)return;
-            if(!tvReplay&&!IsReplaying&&(Psg1||RuntimePlatformInfo.PowerupUi==PowerupUiMode.WebTopLeft))hud.PrepareSpecialIcon(SelectedSpecial,Simulation.LocalPlayerSlot);
+            if(!tvReplay&&!IsReplaying&&(Psg1||RuntimePlatformInfo.PowerupUi==PowerupUiMode.WebTopLeft
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                || (IsFoundry && !HasTouchControls)
+#endif
+            ))hud.PrepareSpecialIcon(SelectedSpecial,Simulation.LocalPlayerSlot);
             float presentationDt=!IsOnline&&(paused||consumePending)?0:dt*(IsReplaying?replaySpeed:1);
             SyncMines();
             SyncTurrets(presentationDt);
@@ -309,7 +363,17 @@ namespace BattleCities
         }
         private void UpdateLighting(float dt)
         {
+#if UNITY_EDITOR
+            if (HasDraftDeck) TickFoundryWeather(paused ? 0 : dt);
+            else
+#endif
             weather.Tick(paused?0:dt,Simulation.Width/64f,Simulation.Height/64f,sun,reflections);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            foundry?.Tick(dt,sun);
+#if UNITY_EDITOR
+            if (draftFoundry) draftFoundry.Tick(paused ? 0 : dt);
+#endif
+#endif
             if(eagleTint)eagleTint.SetDarkness(weather.Darkness);if(rivalEagleTint)rivalEagleTint.SetDarkness(weather.Darkness);
             foreach(var actor in actors.Values)
             {
@@ -338,16 +402,53 @@ namespace BattleCities
             }
             gameCamera.orthographic=true;
             gameCamera.nearClipPlane=.1f;
+#if UNITY_EDITOR
+            // Only the explicit inspection view frames the entire arena.
+            if (FoundryPractice && FoundryOverview && IsWideFoundry)
+            {
+                // Fit the whole assembly, including the outer service rails.
+                // Reserve the minimap's side only when the viewport needs it.
+                var layout=BattleHudLayout.Current;
+                float pixels=Mathf.Max(1,Screen.width);
+                float mapPixels=(156*layout.OverlayScale+9)*layout.Scale;
+                float left=tvReplay ? 0 : Mathf.Clamp(Screen.safeArea.xMin/pixels,0,.15f);
+                float right=tvReplay ? 0 : Mathf.Clamp((pixels-Screen.safeArea.xMax+mapPixels)/pixels,0,.35f);
+                float halfFrame=Simulation.Width/128f+2.03f;
+                float halfWidth=halfFrame/(1-left-right);
+                float halfHeight=Simulation.Height/128f+1.12f;
+                gameCamera.orthographicSize=Mathf.Max(halfWidth/gameCamera.aspect,
+                    halfHeight*Mathf.Sin(CameraElevation*Mathf.Deg2Rad));
+                float visible=gameCamera.orthographicSize*gameCamera.aspect;
+                float shift=Mathf.Clamp(0,halfFrame-visible*(1-2*right),visible*(1-2*left)-halfFrame);
+                cameraTarget=World(Simulation.Width*.5f+64*shift,Simulation.Height*.5f-6);
+            }
+            else
+#endif
             if(AutomaticCamera||gameOver)
             {
                 float w=Simulation.Width/64f,h=Simulation.Height/64f;
-                float span=Mathf.Min(w+.9f,(h+.9f)*gameCamera.aspect*Mathf.Sin(CameraElevation*Mathf.Deg2Rad));
+                float viewWidth=w,viewHeight=h,margin=.9f;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                if(UsesFoundryPerimeter) margin=2.2f;
+                // Keep the original 13x13 Foundry's on-screen tile size. Only
+                // the camera's travel limits depend on the expanded playfield.
+                if(IsWideFoundry) viewWidth=viewHeight=13f;
+#endif
+                float span=Mathf.Min(viewWidth+margin,(viewHeight+margin)*gameCamera.aspect*Mathf.Sin(CameraElevation*Mathf.Deg2Rad));
                 bool zoomed=Simulation.ZoomOut>0||(Simulation.IsMultiplayer&&Simulation.LocalPlayerSlot>=0&&Simulation.Participants[Simulation.LocalPlayerSlot].InventoryZoom>0);
                 gameCamera.orthographicSize=span/gameCamera.aspect/2/(zoomed?.75f:Zoom);
                 if(gameOver)gameCamera.orthographicSize=Mathf.Min(gameCamera.orthographicSize,w/gameCamera.aspect/2,h*Mathf.Sin(CameraElevation*Mathf.Deg2Rad)/2);
                 float halfX=gameCamera.orthographicSize*gameCamera.aspect,halfZ=gameCamera.orthographicSize/Mathf.Sin(CameraElevation*Mathf.Deg2Rad);
                 Vector3 desired=CameraFocus(Simulation);
                 if(gameOver)desired=ClampCameraToStage(desired,w,h,halfX,halfZ);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                else if(UsesFoundryPerimeter)
+                {
+                    // The raised gauges project north of the pipe centre at the normal camera tilt.
+                    desired.x=halfX*2>=w+1.9f?w/2:Mathf.Clamp(desired.x,halfX-.95f,w-halfX+.95f);
+                    desired.z=halfZ*2>=h+2.1f?-h/2+.1f:Mathf.Clamp(desired.z,-h+halfZ-.95f,-halfZ+1.15f);
+                }
+#endif
                 else{desired.x=halfX*2>=w?w/2:Mathf.Clamp(desired.x,halfX-.3f,w-halfX+.3f);desired.z=halfZ*2>=h?-h/2:Mathf.Clamp(desired.z,-h+halfZ-.3f,-halfZ+.3f);}
                 cameraTarget=Vector3.Lerp(cameraTarget,desired,1-Mathf.Exp(-dt*5));
                 if(gameOver)cameraTarget=ClampCameraToStage(cameraTarget,w,h,halfX,halfZ);
@@ -357,6 +458,13 @@ namespace BattleCities
                 if(Mouse.current.middleButton.isPressed){var d=Mouse.current.delta.ReadValue();cameraTarget+=new Vector3(-d.x,0,-d.y)*.012f;}
                 Zoom=Mathf.Clamp(Zoom+Mouse.current.scroll.ReadValue().y*.001f,.7f,2);gameCamera.orthographicSize=7/Zoom;
             }
+#if UNITY_EDITOR
+            if (FoundryPractice && FoundryOverview && !IsWideFoundry)
+            {
+                cameraTarget = World(416,410);
+                gameCamera.orthographicSize = Mathf.Max(7.6f/gameCamera.aspect, 7.6f*Mathf.Sin(CameraElevation*Mathf.Deg2Rad));
+            }
+#endif
             trauma=Mathf.Max(0,trauma-dt);Vector3 shake=CameraShake&&!gameOver?new Vector3(Mathf.Sin(Time.unscaledTime*71),0,Mathf.Sin(Time.unscaledTime*83))*trauma*.2f:Vector3.zero;
             var angle=CameraElevation*Mathf.Deg2Rad;var target=cameraTarget+shake;
             gameCamera.transform.position=target+new Vector3(0,Mathf.Sin(angle)*22,-Mathf.Cos(angle)*22);gameCamera.transform.LookAt(target,Vector3.up);
@@ -370,8 +478,13 @@ namespace BattleCities
             a.Model=Instantiate(model,a.Root.transform);a.Model.transform.localScale=Vector3.one*.86f;Shadows(a.Model);
             string tint=TankTint(t);
             ColorUtility.TryParseHtmlString(tint,out a.Color);
-            BattleTankAppearance.Apply(a.Model,t,tankPaint,ownedMaterials,Simulation);
-            if(!t.Player&&t.Drop)a.DropperBlink=new BattleTankDropperBlink(a.Model,t,Simulation);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            bool useBarrelAccent=!IsFoundry;
+#else
+            const bool useBarrelAccent=true;
+#endif
+            BattleTankAppearance.Apply(a.Model,t,tankPaint,ownedMaterials,Simulation,useBarrelAccent);
+            if(!t.Player&&t.Drop)a.DropperBlink=new BattleTankDropperBlink(a.Model,t,Simulation,useBarrelAccent);
             a.Turret=a.Model.GetComponentsInChildren<Transform>(true).FirstOrDefault(n=>n.name=="TurretPivot");
             var muzzleNodes=a.Model.GetComponentsInChildren<Transform>(true);
             a.Muzzles=muzzleNodes.Where(n=>n.name=="MuzzleLeft"||n.name=="MuzzleRight").ToArray();
@@ -399,6 +512,9 @@ namespace BattleCities
             var size=a.Dust.sizeOverLifetime;size.enabled=true;size.size=new ParticleSystem.MinMaxCurve(1,new AnimationCurve(new Keyframe(0,.5f),new Keyframe(.22f,1.05f),new Keyframe(1,1.35f)));
             var noise=a.Dust.noise;noise.enabled=true;noise.strength=.16f;noise.frequency=.45f;noise.scrollSpeed=.18f;noise.damping=true;
             var color=a.Dust.colorOverLifetime;color.enabled=true;var gradient=new Gradient();gradient.SetKeys(new[]{new GradientColorKey(new Color(.88f,.78f,.58f),0),new GradientColorKey(new Color(.54f,.45f,.34f),1)},new[]{new GradientAlphaKey(0,0),new GradientAlphaKey(.58f,.08f),new GradientAlphaKey(.3f,.48f),new GradientAlphaKey(0,1)});color.color=gradient;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (IsIceHill || IsChristmasVillage) IceHillView.SnowTrail(a.Dust);
+#endif
             var dustRenderer=a.Dust.GetComponent<ParticleSystemRenderer>();dustRenderer.sharedMaterial=particleMaterial;dustRenderer.renderMode=ParticleSystemRenderMode.Billboard;dustRenderer.sortingFudge=2;dustRenderer.maxParticleSize=.35f;
             if(tvReplay)a.Dust.Pause();else a.Dust.Play();a.Animation=a.Model.AddComponent<TankAnimation>();a.Animation.Initialize(t.Tier==0?.102f:.1f,model==SpeedEnemyModel?.194f:0f);a.Smoke=a.Model.AddComponent<TankVentSmoke>();a.Smoke.RefreshVents();a.Shield=a.Root.AddComponent<TankShield>();return a;
         }
@@ -521,7 +637,15 @@ namespace BattleCities
             if(Simulation==null||tvReplay)return;
             if(!ReplayReady||HasMatchResult||ResultsVisible){hud.SetVisible(false);return;}
             hud.SetVisible(true);
-            hud.Draw(Simulation,IsReplaying?null:economy,PowerupAtlas,consumePending,selectedPowerup,!IsReplaying,(Psg1||RuntimePlatformInfo.PowerupUi==PowerupUiMode.WebTopLeft)&&!IsReplaying?(SecondaryAttack?)SelectedSpecial:null);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            // uGUI is retained. Refresh once per frame, independently of IMGUI input passes.
+            if (!IsFoundry || Event.current.type == EventType.Repaint)
+#endif
+                hud.Draw(Simulation,IsReplaying?null:economy,PowerupAtlas,consumePending,selectedPowerup,!IsReplaying,(Psg1||RuntimePlatformInfo.PowerupUi==PowerupUiMode.WebTopLeft
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                || (IsFoundry && !HasTouchControls)
+#endif
+            )&&!IsReplaying?(SecondaryAttack?)SelectedSpecial:null);
             if(IsReplaying)return;
             if(Multiplayer.BattleSession.Instance&&Multiplayer.BattleSession.Instance.Lobby.Visible)return;
             if(ChaseCamera&&!IsOnline&&Simulation.Player!=null&&!paused&&!showDebug)
@@ -543,11 +667,24 @@ namespace BattleCities
             string secondaryName=Simulation.EquippedSecondary==SecondaryAttack.LandDrone?"LAND DRONE":Simulation.EquippedSecondary==SecondaryAttack.PatrolDrone?"DRONE":Simulation.EquippedSecondary==SecondaryAttack.GroundTurret?"TURRET":"MINE";
             if(CanSwapSpecials&&GUI.Button(new Rect(12,Screen.height-secondaryBottom-30,156,26),(Psg1?"[HOLD L1] Switch: ":"[Q] Switch: ")+secondaryName))CycleSecondary();
             bool previousEnabled=GUI.enabled;GUI.enabled=!paused&&!consumePending&&Simulation.CanUseSecondary;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (IsFoundry)
+            {
+                float size = 60 * BattleHudLayout.Current.Scale;
+                var slot = new Rect(Screen.safeArea.xMax-14*BattleHudLayout.Current.OverlayScale*BattleHudLayout.Current.Scale-size,
+                    BattleHud.TopHeightPixels+(154*BattleHudLayout.Current.OverlayScale+12)*BattleHudLayout.Current.Scale,size,size);
+                if(GUI.Button(slot, GUIContent.none, GUIStyle.none)) secondaryQueued=true;
+            }
+            else
+#endif
             if(GUI.Button(secondaryRect,secondaryName+(Psg1?"  [L1 TAP]\n":"  [E / RMB]\n")+secondaryStatus+"   "+Simulation.SecondaryCount+"/"+Simulation.SecondaryLimit+" deployed"))secondaryQueued=true;
             GUI.enabled=previousEnabled;
             if(!string.IsNullOrEmpty(Simulation.SecondaryStatus))GUI.Label(new Rect(180,Screen.height-secondaryBottom+2,Screen.width-200,44),Simulation.SecondaryStatus);
             }
             if(DevelopmentOverlays.Visible&&economy&&showDebug)GUI.Label(new Rect(12,Screen.height-84,650,24),consumePending?"Confirming power-upÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦":economy.Status);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if (!IsFoundry)
+#endif
             if(DevelopmentOverlays.Visible&&!HasTouchControls&&!Psg1)GUI.Label(new Rect(12,Screen.height-28,Screen.width-24,24),"WASD drive | Arrows aim | Space: tap / hold + release | E / RMB deploy"+(CanSwapSpecials?" | Q swap":""));
             DrawPsg1Controls();
             if(!DevelopmentOverlays.Visible||IsOnline||!showDebug||RuntimePlatformInfo.IsPsg1)return;
@@ -606,6 +743,9 @@ namespace BattleCities
         private async void RollDrop(BattleSimulation current)
         {
             if(IsReplaying)return;
+#if UNITY_EDITOR
+            if(FoundryPractice){QueueReplayEvent(new ReplayEvent{kind="pickup"});return;}
+#endif
             if(IsRankedMatch)
             {
                 if(Simulation==current)QueueReplayEvent(new ReplayEvent{kind="pickup"});
@@ -677,6 +817,10 @@ namespace BattleCities
         private void OnDestroy(){
 #if UNITY_EDITOR
             if(authoringPreview)return;
+#endif
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            foundry?.Dispose();
+            hud.ResetFoundry();
 #endif
             BattleReplayService.RankedStatusChanged-=UpdateRankedFooter;
             if(resultsScreen)Destroy(resultsScreen.gameObject);RestoreTvReplayMasks();FinishRecording();hud.Dispose();input?.Dispose();if(particleMaterial&&particleMaterial.mainTexture)Destroy(particleMaterial.mainTexture);foreach(var m in ownedMaterials)if(m)Destroy(m);foreach(var m in ownedMeshes)if(m)Destroy(m);}

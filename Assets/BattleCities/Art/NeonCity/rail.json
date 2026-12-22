@@ -1,0 +1,39 @@
+{
+  "field": {"widthTiles":13,"heightTiles":13},
+  "terrain": {
+    "regions": [
+      {"type":"steel","x":328,"y":288,"width":176,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":32,"y":80,"width":96,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":0,"y":272,"width":112,"height":32,"damage":{"invulnerable":true}},
+      {"type":"steel","x":144,"y":320,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"steel","x":320,"y":160,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"brick","x":176,"y":160,"width":144,"height":32},
+      {"type":"steel","x":704,"y":80,"width":96,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":720,"y":272,"width":112,"height":32,"damage":{"invulnerable":true}},
+      {"type":"steel","x":640,"y":320,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"steel","x":464,"y":160,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"brick","x":512,"y":160,"width":144,"height":32},
+      {"type":"steel","x":328,"y":480,"width":176,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":32,"y":656,"width":96,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":0,"y":528,"width":112,"height":32,"damage":{"invulnerable":true}},
+      {"type":"steel","x":144,"y":464,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"steel","x":320,"y":624,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"brick","x":176,"y":640,"width":144,"height":32},
+      {"type":"steel","x":704,"y":656,"width":96,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":720,"y":528,"width":112,"height":32,"damage":{"invulnerable":true}},
+      {"type":"steel","x":640,"y":464,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"steel","x":464,"y":624,"width":48,"height":48,"damage":{"invulnerable":true}},
+      {"type":"brick","x":512,"y":640,"width":144,"height":32}
+    ]
+  },
+  "ground": {"regions":[{"type":"road","x":0,"y":0,"width":832,"height":832},
+    {"type":"neon-rail","x":0,"y":392,"width":832,"height":48}]},
+  "objects": [],
+  "lights": [],
+  "spawn": {
+    "player": {"locations":[{"x":256,"y":768}]},
+    "enemy": {"locations":[{"x":0,"y":0},{"x":768,"y":0}],"list":[]}
+  },
+  "base": {"x":352,"y":736},
+  "rivalBase": {"x":352,"y":0}
+}

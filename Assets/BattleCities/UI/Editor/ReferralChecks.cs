@@ -61,7 +61,7 @@ namespace BattleCities.Editor
             input.text="";
             var art=RemoteGameArt.Load<PreBattleArt>("PreBattleArt");
             if(apply.image.sprite!=art.tankCostButtonLocked)throw new Exception("Disabled action must use the shop's locked skin");
-            var visual=apply.GetComponent<ReferralActionVisual>();
+            var visual=apply.GetComponent<MenuActionVisual>();
             apply.interactable=true;visual.Refresh();
             if(apply.image.sprite!=art.tankCostButton)throw new Exception("Resting action must use the shop's blue skin");
             visual.OnSelect(null);

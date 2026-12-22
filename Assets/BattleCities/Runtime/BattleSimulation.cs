@@ -194,7 +194,11 @@ namespace BattleCities.Core
         }
         private int spawned, nextId, spawnIndex;
         private float spawnTimer = .16f, respawnTimer, intro;
-        public int StartControlVersion { get; private set; } = 1;
+        // Start rules: v0 delayed controls, v1 immediate controls, v2 shorter opening protection.
+        public const int CurrentStartControlVersion = 2;
+        public int StartControlVersion { get; private set; } = CurrentStartControlVersion;
+        private const float OpeningShieldSeconds = 1.5f, RespawnShieldSeconds = 3.5f;
+        private float SpawnShieldSeconds => Tick==0 && StartControlVersion>=2 ? OpeningShieldSeconds : RespawnShieldSeconds;
         private uint random = 12345;
         public float PlayerNormalReloadSeconds { get; private set; }
         public float PlayerUpgradedNormalReloadSeconds { get; private set; }
@@ -209,6 +213,12 @@ namespace BattleCities.Core
             PlayerNormalReloadSeconds=ValidReloadSeconds(normalReloadSeconds,.12f);
             PlayerUpgradedNormalReloadSeconds=ValidReloadSeconds(upgradedNormalReloadSeconds,.08f);
             Stage=stage; Width=(map.field?.widthTiles ?? 13)*64; Height=(map.field?.heightTiles ?? 13)*64;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            HasSleigh=Width==832 && Height==832 && map.ground?.regions?.Any(r=>r?.type=="christmas-village"
+                && r.x==0 && r.y==0 && r.width==Width && r.height==Height)==true;
+            HasMetro=Width==832 && Height==832 && map.ground?.regions?.Any(r=>r?.type=="neon-rail"
+                && r.x==0 && r.y==MetroPass.TrackY && r.width==Width && r.height==MetroPass.TrackHeight)==true;
+#endif
             foreach (var r in BattleBridgeLayout.TerrainRegions(map)) AddRegion(r.type, r.x,r.y,r.width,r.height,r.damage);
             foreach (var item in map.objects ?? Array.Empty<MapObjectData>()) AddEnvironmentObject(item);
             float bx=map.@base?.x ?? Width/2-64, by=map.@base?.y ?? Height-96;
@@ -281,10 +291,13 @@ namespace BattleCities.Core
             unchecked { random+=0x6d2b79f5;uint t=random;t=(t^(t>>15))*(t|1);t^=t+(t^(t>>7))*(t|61);return min+(int)(((t^(t>>14))/4294967296.0)*(max-min)); }
         }
         public static void Vector(Facing d,out float x,out float y) { x=d==Facing.Right?1:d==Facing.Left?-1:0; y=d==Facing.Down?1:d==Facing.Up?-1:0; }
-        private void SpawnPlayer() { var tank=NewTank(initialPlayerTier,true);tank.Id=++nextId;tank.X=playerSpawn.x+32;tank.Y=playerSpawn.y+32;tank.Shield=3.5f;Tanks.Add(tank); }
+        private void SpawnPlayer() { var tank=NewTank(initialPlayerTier,true);tank.Id=++nextId;tank.X=playerSpawn.x+32;tank.Y=playerSpawn.y+32;tank.Shield=SpawnShieldSeconds;Tanks.Add(tank); }
         public void Step(Command command)
         {
             if(Lost || Won) return;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if((HasMetro||HasSleigh) && Tick==0 && Mode==BattleMode.TeamBattle)ArenaEventSeed=random;
+#endif
             Tick++; const float dt=StepSeconds;
             playerMoveIntent=command.Move;
             if(intro>0) {intro-=dt;return;}
@@ -344,6 +357,10 @@ namespace BattleCities.Core
             }
             foreach(var t in Tanks) if(t.Alive&&!t.Player&&Freeze<=0&&(!IsTeamBattle||!Participants.Where((p,i)=>p.Connected&&!AreAllies(i,t.Slot)).Any(p=>p.InventoryFreeze>0))) UpdateEnemy(t);
             foreach(var t in Tanks)if(t.Alive)UpdateQuicksand(t,dt);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if(HasMetro)StepMetro();
+            else if(HasSleigh)StepSleigh();
+#endif
             UpdateMines(dt);
             UpdateTurrets(dt);
             UpdateDrones(dt);

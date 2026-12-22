@@ -35,6 +35,9 @@ namespace BattleCities
         {
             replayArchive=null;
             replayMap=ReplayJson.Copy(map);replayPending.Clear();replaySaved=false;
+#if UNITY_EDITOR
+            if(loadingFoundry && !IsOnline) return;
+#endif
             if(tvReplay||loadingReplay||IsOnline||LevelEditor.LevelEditorPlaytest.IsActive)return;
             StartReplayRecorder(previous);
         }

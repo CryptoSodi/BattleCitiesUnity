@@ -474,6 +474,11 @@ namespace BattleCities.UI
                 float buttonAspect = startImage && startImage.sprite ?
                     startImage.sprite.rect.width / startImage.sprite.rect.height : 1400f / 335f;
                 float buttonHeight = buttonWidth / buttonAspect;
+                if (soloButton)
+                {
+                    buttonWidth = Mathf.Min(buttonLimit * 1.65f, width * .9f);
+                    buttonHeight = buttonWidth / 6.35f;
+                }
                 float gap = landscapePhone ? 12f : Mathf.Clamp(height * .045f, 24f, 40f);
                 float groupHeight = logoSide + gap + buttonHeight;
                 if (groupHeight > height - 20f)

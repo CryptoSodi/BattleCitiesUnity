@@ -109,7 +109,7 @@ namespace BattleCities.Core
         private bool TrySpawnParticipant(int slot)
         {
             var origin=onlineSpawns[slot];
-            var tank=NewTank(Participants[slot].TankTier,true);tank.Id=nextId+1;tank.Slot=slot;tank.Shield=3.5f;
+            var tank=NewTank(Participants[slot].TankTier,true);tank.Id=nextId+1;tank.Slot=slot;tank.Shield=SpawnShieldSeconds;
             tank.Direction=tank.Aim=IsTeamBattle&&TeamForSlot(slot)==1?Facing.Down:Facing.Up;
             for(int radius=0;radius<=160;radius+=16)
             for(int y=-radius;y<=radius;y+=16)for(int x=-radius;x<=radius;x+=16)

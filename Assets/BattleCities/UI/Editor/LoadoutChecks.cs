@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using BattleCities.UI;
 using Newtonsoft.Json.Linq;
 using TMPro;
@@ -175,6 +176,88 @@ namespace BattleCities.Editor
                 Check(fixture.AccountReads==walletReads+1,"switching back to wallet reloads the authoritative account");
                 screen.ChooseLoadoutSlot(0);screen.EquipLoadoutPower("shield");launchBefore=launched;proceed.onClick.Invoke();yield return Wait(screen);
                 Check(launched==launchBefore+1&&fixture.Saves==1&&fixture.FuelDebits==1&&fixture.Fuel==6&&BattlePreparation.OwnerProvider=="wallet"&&!string.IsNullOrEmpty(BattlePreparation.FuelRequestId),"wallet after guest still saves owned loadout and requires a confirmed Fuel debit");
+                if (Application.isPlaying && !Multiplayer.BattleLaunchOptions.HasModeFlag)
+                {
+                    foreach (var action in new[] { menu.CompeteButton, menu.StartButton })
+                    {
+                        bool solo = action == menu.StartButton;
+                        screen.Close(false);
+                        fixture = new Fixture();
+                        api.EditorRequestOverride = fixture.Request;
+                        screen.EditorResetLoadoutFixture();
+                        action.onClick.Invoke();
+                        yield return Wait(screen);
+                        var mode = solo ? Core.BattleMode.Offline : Core.BattleMode.TeamBattle;
+                        Check(screen.IsOpen && !screen.IsLoadout && screen.SelectedMode == mode, action.name + " selects the intended mode");
+                        screen.Back();
+                        Check(EventSystem.current.currentSelectedGameObject == action.gameObject, action.name + " restores focus");
+                        action.onClick.Invoke();
+                        yield return Wait(screen);
+                        proceed.onClick.Invoke();
+                        yield return Wait(screen);
+                        launchBefore = launched;
+                        proceed.onClick.Invoke();
+                        yield return Wait(screen);
+                        Check(launched == launchBefore + 1 && screen.SelectedMode == mode && fixture.FuelDebits == 1,
+                            action.name + " launches once with the selected mode");
+                        bool ranked = solo && !MainMenuApiClient.IsMagicBlock;
+                        Check(fixture.RankedStage == ranked && fixture.RankedBuild == ranked &&
+                            BattlePreparation.TakeRankedStart() == ranked, action.name + " only requests campaign ranking in Solo");
+                    }
+
+                    // Simulate a failed connection and a pending retry without joining Photon.
+                    var session = Multiplayer.BattleSession.Instance;
+                    Check(session && !session.Online && !session.Busy && session.EditorMatchConnector == null,
+                        "matchmaking fixture starts from an idle session");
+                    int attempts = 0;
+                    var pending = new TaskCompletionSource<bool>();
+                    session.EditorMatchConnector = () => ++attempts == 1 ? Task.CompletedTask : pending.Task;
+                    var priorMode = session.SelectedMode;
+                    try
+                    {
+                        screen.Close(false);
+                        fixture = new Fixture();
+                        api.EditorRequestOverride = fixture.Request;
+                        screen.EditorResetLoadoutFixture();
+                        menu.CompeteButton.onClick.Invoke();
+                        yield return Wait(screen);
+                        proceed.onClick.Invoke();
+                        yield return Wait(screen);
+                        Check(screen.SelectedMode == Core.BattleMode.TeamBattle && screen.IsLoadout, "team loadout before search");
+                        screen.EditorLaunchOverride = null;
+                        proceed.onClick.Invoke();
+                        yield return Wait(screen);
+                        Check(menu.IsMatchmaking && !session.Lobby.Visible && attempts == 1, "connection error stays in the menu");
+                        var bar = menu.Content.Find("Main Display/Matchmaking/Status");
+                        var retry = bar.Find("RETRY").GetComponent<Button>();
+                        var cancel = bar.Find("CANCEL").GetComponent<Button>();
+                        Check(retry.isActiveAndEnabled && EventSystem.current.currentSelectedGameObject == retry.gameObject,
+                            "failed connection offers Retry first");
+                        string receipt = BattlePreparation.FuelRequestId;
+                        retry.onClick.Invoke();
+                        Check(attempts == 2 && session.MenuMatchmaking && !session.Lobby.Visible && menu.IsMatchmaking,
+                            "retry keeps searching in the TV");
+                        Check(!string.IsNullOrEmpty(receipt) && BattlePreparation.FuelRequestId == receipt &&
+                            fixture.FuelDebits == 1 && fixture.FuelRequests == 1, "retry reuses the paid loadout without another debit");
+                        Check(!retry.gameObject.activeSelf && EventSystem.current.currentSelectedGameObject == cancel.gameObject,
+                            "pending search focuses Cancel");
+                        cancel.onClick.Invoke();
+                        Check(session.CancellingSearch, "Cancel stops the pending connection");
+                        pending.SetResult(true);
+                        Check(!menu.IsMatchmaking && !session.MenuMatchmaking && !session.Lobby.Visible &&
+                            EventSystem.current.currentSelectedGameObject == menu.CompeteButton.gameObject,
+                            "cancel returns to Compete without opening the battle scene");
+                    }
+                    finally
+                    {
+                        if (session.MenuMatchmaking) session.CancelMenuMatch();
+                        pending.TrySetResult(true);
+                        if (menu.IsMatchmaking) menu.Back();
+                        session.EditorMatchConnector = null;
+                        session.SelectedMode = priorMode;
+                        screen.EditorLaunchOverride = () => launched++;
+                    }
+                }
                 CheckFuelReceiptPersistence(Check);
                 Status="PASS: "+checks+" Loadout checks";Debug.Log(Status);
             }
@@ -191,6 +274,7 @@ namespace BattleCities.Editor
         sealed class Fixture
         {
             public bool FailSave,FailRead,Anonymous,LoseNextFuelReply,HoldFuelReply,AllOwned,OnlyLoadoutWritten=true;
+            public bool RankedStage, RankedBuild;
             public int Saves,Fuel=7,FuelRequests,FuelDebits,AccountReads,ExtraLives=1;
             public readonly List<string> FuelRequestIds=new List<string>();
             readonly Dictionary<string,int> consumed=new Dictionary<string,int>();
@@ -209,8 +293,14 @@ namespace BattleCities.Editor
                 if(path=="/api/economy/fuel/consume")
                 {
                     FuelRequests++;
+                    RankedStage = payload["rankedStage"] != null;
+                    RankedBuild = payload["rankedBuild"] != null;
                     string requestId=(string)payload?["requestId"];
-                    if(method!="POST"||!Guid.TryParseExact(requestId,"D",out _)||payload?["tankTier"]?.Type!=JTokenType.Integer||payload.Properties().Count()!=3||(string)payload["expectedPlayerId"]!="loadout-fixture")
+                    if(method!="POST"||!Guid.TryParseExact(requestId,"D",out _)||payload?["tankTier"]?.Type!=JTokenType.Integer||RankedStage!=RankedBuild||
+                       payload.Properties().Count()!=(RankedStage?5:3)||
+                       (RankedStage&&(payload["rankedStage"]?.Type!=JTokenType.Integer||(int)payload["rankedStage"]!=1||
+                           (string)payload["rankedBuild"]!=Application.version))||
+                       (string)payload["expectedPlayerId"]!="loadout-fixture")
                         throw new Exception("Fuel fixture received an invalid debit request.");
                     int tier=(int)payload["tankTier"];if(tier<0||tier>3)throw new Exception("Fuel fixture received invalid tank tier.");
                     FuelRequestIds.Add(requestId);
@@ -221,7 +311,7 @@ namespace BattleCities.Editor
                     if(!idempotent){Fuel-=tier+1;FuelDebits++;consumed.Add(requestId,tier);}
                     while(HoldFuelReply)yield return null;
                     if(LoseNextFuelReply){LoseNextFuelReply=false;reply(0,null,"Fixture connection lost after debit");yield break;}
-                    reply(200,new JObject{["ok"]=true,["requestId"]=requestId,["fuelConsumed"]=tier+1,["idempotent"]=idempotent,["account"]=Account()},null);yield break;
+                    reply(200,new JObject{["ok"]=true,["requestId"]=requestId,["fuelConsumed"]=tier+1,["rankedOffer"]=true,["idempotent"]=idempotent,["account"]=Account()},null);yield break;
                 }
                 if(path!="/api/economy/account"){reply(404,new JObject(),"Unsupported fixture");yield break;}
                 if(method=="GET")AccountReads++;

@@ -10,7 +10,13 @@ namespace BattleCities.Multiplayer
         [Networked] public int Index {get;set;}
         [Networked] public int Generation {get;set;}
         [Networked,Capacity(Words)] public NetworkArray<uint> Data=>default;
-        public override void Spawned(){if(BattleSession.Instance)BattleSession.Instance.Chunks.Add(this);}
+        public override void Spawned()
+        {
+            var session=BattleSession.Instance;
+            if(!session)return;
+            session.KeepQueueObject(Runner,gameObject);
+            session.Chunks.Add(this);
+        }
         public override void Despawned(NetworkRunner runner,bool hasState){if(BattleSession.Instance)BattleSession.Instance.Chunks.Remove(this);}
     }
 }

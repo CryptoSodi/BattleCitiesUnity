@@ -227,7 +227,7 @@ namespace BattleCities.Core
             Require(ValidHash(r.levelHash)&&r.levelHash==Hash(r.map)&&ValidHash(r.configHash)&&r.configHash==Hash(r.config),"Replay setup hash mismatch.");
             var c=r.config;
             Require(c.tankStatsVersion>=0&&c.tankStatsVersion<=TankProfiles.Version,"Unsupported tank stats version.");
-            Require(c.startControlVersion>=0&&c.startControlVersion<=1,"Unsupported battle start control version.");
+            Require(c.startControlVersion>=0&&c.startControlVersion<=BattleSimulation.CurrentStartControlVersion,"Unsupported battle start control version.");
             Require(c.powerShotDamageVersion>=0&&c.powerShotDamageVersion<=1,"Unsupported power shot damage version.");
             Require(c.powerupRosterVersion>=0&&c.powerupRosterVersion<=1,"Unsupported power-up roster version.");
             Require(c.wipeoutDamageVersion>=0&&c.wipeoutDamageVersion<=1,"Unsupported Wipeout damage version.");

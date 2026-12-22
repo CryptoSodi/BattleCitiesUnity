@@ -35,7 +35,7 @@ namespace BattleCities.UI
             EnsurePlayerProfile();profileScreen.Close();
             if(restore&&!string.IsNullOrEmpty(profileReturnScreen)){var other=mainFrame.Find(profileReturnScreen);if(other)other.gameObject.SetActive(true);}
             profileReturnScreen=null;SetTankSelectorBackdrop(IsTvScreenOpen);RefreshLayout();
-            if(restore&&EventSystem.current)EventSystem.current.SetSelectedGameObject(profileReturnFocus&&profileReturnFocus.activeInHierarchy?profileReturnFocus:walletLoginButton?walletLoginButton.gameObject:startButton.gameObject);
+            if(restore&&EventSystem.current)EventSystem.current.SetSelectedGameObject(profileReturnFocus&&profileReturnFocus.activeInHierarchy?profileReturnFocus:walletLoginButton?walletLoginButton.gameObject:StartButton.gameObject);
             profileReturnFocus=null;
         }
         void LayoutPlayerProfile()

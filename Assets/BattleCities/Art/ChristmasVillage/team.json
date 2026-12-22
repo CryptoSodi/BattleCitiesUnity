@@ -1,0 +1,31 @@
+{
+  "field": {"widthTiles":13,"heightTiles":13},
+  "terrain": {
+    "regions": [
+      {"type":"ice","x":48,"y":368,"width":208,"height":96},
+      {"type":"ice","x":576,"y":368,"width":208,"height":96},
+      {"type":"steel","x":320,"y":320,"width":192,"height":192,"damage":{"invulnerable":true}},
+      {"type":"steel","x":128,"y":176,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":640,"y":176,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":128,"y":592,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":640,"y":592,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":72,"y":240,"width":48,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":712,"y":240,"width":48,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":72,"y":496,"width":48,"height":96,"damage":{"invulnerable":true}},
+      {"type":"steel","x":712,"y":496,"width":48,"height":96,"damage":{"invulnerable":true}},
+      {"type":"brick","x":192,"y":192,"width":128,"height":32},
+      {"type":"brick","x":512,"y":192,"width":128,"height":32},
+      {"type":"brick","x":192,"y":608,"width":128,"height":32},
+      {"type":"brick","x":512,"y":608,"width":128,"height":32}
+    ]
+  },
+  "ground": {"regions":[{"type":"christmas-village","x":0,"y":0,"width":832,"height":832}]},
+  "objects": [],
+  "lights": [],
+  "spawn": {
+    "player": {"locations":[{"x":256,"y":768}]},
+    "enemy": {"locations":[{"x":0,"y":0},{"x":768,"y":0}],"list":[]}
+  },
+  "base": {"x":352,"y":736},
+  "rivalBase": {"x":352,"y":0}
+}
