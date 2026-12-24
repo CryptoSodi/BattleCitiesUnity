@@ -17,6 +17,20 @@ namespace BattleCities.Multiplayer
         private bool snapshotPending;
         public bool CanReconnect(string token)=>!string.IsNullOrEmpty(token)&&Enumerable.Range(0,4).Any(i=>PlayerTokens[i].ToString()==token);
 
+        private int FindOpenSeat()
+        {
+            int reserved = 0;
+            bool compete = Mode == Core.BattleMode.TeamBattle && BattleSession.Instance.QuickMatching;
+            for (int i = 0; i < RequiredPlayers; i++)
+            {
+                if (Players[i] != PlayerRef.None || PlayerTokens[i].ToString().Length != 0)
+                    reserved |= 1 << i;
+                else if (!compete)
+                    return i;
+            }
+            return compete ? PilotQueue.NextSeat(reserved, PilotMask, incomingPlayer: true) : -1;
+        }
+
         private void UpdateMembership()
         {
             var active=Runner.ActivePlayers.ToArray();
@@ -42,7 +56,7 @@ namespace BattleCities.Multiplayer
                 // Fusion may not expose a token for the local host.
                 if(string.IsNullOrEmpty(token)&&player==Runner.LocalPlayer)token=BattleSession.Instance.LocalTokenKey;
                 int slot=Enumerable.Range(0,4).Where(i=>PlayerTokens[i].ToString()==token).DefaultIfEmpty(-1).First();
-                if(slot<0&&Simulation?.MatchStarted!=true)slot=Enumerable.Range(0,RequiredPlayers).Where(i=>Players[i]==PlayerRef.None&&PlayerTokens[i].ToString().Length==0).DefaultIfEmpty(-1).First();
+                if(slot<0&&Simulation?.MatchStarted!=true)slot=FindOpenSeat();
                 if(slot<0||string.IsNullOrEmpty(token)){Runner.Disconnect(player);continue;}
                 if (IsPilot(slot)) PilotMask &= ~(1 << slot);
                 PlayerTokens.Set(slot,token);Players.Set(slot,player);disconnectedAt[slot]=-1;

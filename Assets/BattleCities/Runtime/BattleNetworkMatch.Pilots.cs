@@ -16,6 +16,23 @@ namespace BattleCities.Multiplayer
     {
         internal const float FirstDelay = 12f, NextDelay = 6f;
         float remaining = FirstDelay;
+
+        // The menu uses XOR offsets 0, 1, 2, 3 for you, rival 1, teammate, rival 2.
+        // Keep that order relative to the remaining player after a pregame departure.
+        internal static int NextSeat(int people, int pilots, bool incomingPlayer = false)
+        {
+            int anchor = 0;
+            while (anchor < 3 && people != 0 && (people & (1 << anchor)) == 0) anchor++;
+            // A connection already accepted while the last pilot joined takes priority.
+            int taken = incomingPlayer && (people | pilots) == 15 ? people : people | pilots;
+            for (int offset = 0; offset < 4; offset++)
+            {
+                int slot = anchor ^ offset;
+                if ((taken & (1 << slot)) == 0) return slot;
+            }
+            return -1;
+        }
+
         internal int Advance(int people, int pilots, bool enabled, float dt)
         {
             if (!enabled || people == 0)
@@ -23,18 +40,13 @@ namespace BattleCities.Multiplayer
                 remaining = FirstDelay;
                 return 0;
             }
-            // Fill from the far end. Fusion assigns new people from slot zero.
             pilots &= ~people;
             if ((people | pilots) == 15) return pilots;
             remaining -= dt;
             if (remaining <= 0)
             {
-                for (int bit = 8; bit != 0; bit >>= 1)
-                {
-                    if (((people | pilots) & bit) != 0) continue;
-                    pilots |= bit;
-                    break;
-                }
+                int slot = NextSeat(people, pilots);
+                if (slot >= 0) pilots |= 1 << slot;
                 remaining = NextDelay;
             }
             return pilots;
@@ -54,7 +66,6 @@ namespace BattleCities.Multiplayer
         public bool PilotResultPending { get; private set; }
         static readonly string[] Callsigns = { "EMBER", "COMET", "ROOK", "NOVA", "FLINT", "JAVELIN", "ONYX", "ECHO" };
         public static string Callsign(int seed, int slot) => Callsigns[(seed + slot) % Callsigns.Length];
-        public static string PilotLabel(int seed, int slot) => Callsign(seed, slot) + " (AI)";
         public bool IsPilot(int slot) => (PilotMask & (1 << slot)) != 0;
         public int OccupiedCount
         {

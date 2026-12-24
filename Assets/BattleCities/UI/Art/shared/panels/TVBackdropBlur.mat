@@ -47,6 +47,6 @@ Material:
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}
     - _GlassRect: {r: -601.55365, g: -344.2094, b: 950.6664, a: 699.0001}
-    - _GlassUVRect: {r: 0.24572219, g: 0.22208504, b: 0.40184835, a: 0.5643733}
+    - _GlassUVRect: {r: 0.24550319, g: 0.22184569, b: 0.40219444, a: 0.5648594}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

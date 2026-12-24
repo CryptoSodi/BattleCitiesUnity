@@ -90,14 +90,35 @@ namespace BattleCities.Multiplayer
             Check(queue.Advance(0,0,true,60) == 0, "an empty host must not start a game");
             Check(queue.Advance(1,0,false,60) == 0, "disabled");
             Check(queue.Advance(1,0,true,11) == 0, "first player grace");
-            Check(queue.Advance(1,0,true,1) == 8, "first rival");
-            Check(queue.Advance(1,8,true,5) == 8, "staggered arrivals");
-            Check(queue.Advance(1,8,true,1) == 12, "teammate");
-            Check(queue.Advance(3,12,true,0) == 12, "human fills final seat");
-            Check(queue.Advance(7,12,true,0) == 8, "human priority");
+            Check(queue.Advance(1,0,true,1) == 2, "rival 1 first");
+            Check(queue.Advance(1,2,true,5) == 2, "staggered arrivals");
+            Check(queue.Advance(1,2,true,1) == 6, "teammate second");
+            Check(queue.Advance(1,6,true,6) == 14, "rival 2 last");
+            Check(PilotQueue.NextSeat(0,0,true) == 0, "first player");
+            Check(PilotQueue.NextSeat(1,0,true) == 1, "second player is rival 1");
+            Check(PilotQueue.NextSeat(1,2,true) == 2, "new player takes open teammate seat");
+            Check(PilotQueue.NextSeat(5,2,true) == 3, "new player takes open rival 2 seat");
+            Check(queue.Advance(5,2,true,6) == 10, "mixed room fills rival 2");
+            Check(PilotQueue.NextSeat(5,10,true) == 1, "accepted connection wins last-seat race");
+            Check(queue.Advance(7,10,true,0) == 8, "human priority");
+            Check(PilotQueue.NextSeat(15,0,true) == -1, "never displace a person");
             Check(queue.Advance(15,8,true,0) == 0, "all humans");
-            Check(queue.Advance(1,8,false,1) == 0, "disable clears waiting pilots");
+            Check(queue.Advance(1,6,false,1) == 0, "disable clears waiting pilots");
             Check(queue.Advance(1,0,true,1) == 0, "fresh wait after disable");
+            for (int local = 0; local < 4; local++)
+            {
+                int people = 1 << local;
+                int pilots = 0;
+                queue = new PilotQueue();
+                for (int offset = 1; offset < 4; offset++)
+                {
+                    int expected = local ^ offset;
+                    Check(PilotQueue.NextSeat(people, pilots, true) == expected, "human arrival order " + local);
+                    int next = queue.Advance(people, pilots, true, offset == 1 ? 12 : 6);
+                    Check(next == (pilots | (1 << expected)), "pilot arrival order " + local);
+                    pilots = next;
+                }
+            }
             for (int people = 1; people < 16; people++)
             {
                 queue = new PilotQueue();

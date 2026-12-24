@@ -158,12 +158,12 @@ namespace BattleCities.Multiplayer
             }
 #endif
             roomLabel.text=connected?(Session.QuickMatching?"AUTOMATIC MATCH":"ROOM  "+Session.RoomCode):BattleModeRules.PlayerLimit(Session.SelectedMode)+" PLAYERS";
-            roster.text=match?string.Join("   ",Enumerable.Range(0,4).Where(i=>(match.SeatMask & (1<<i))!=0).Select(i=>(match.IsPilot(i)?BattleNetworkMatch.PilotLabel(match.PilotSeed,i):"P"+(i+1))+(i==match.LocalSlot?" (YOU)":"")+"  ♥ "+match.Participants[i].Lives)):"Co-op: defend together. Brawl: destroy the enemy base. CTF: capture three flags.";
+            roster.text=match?string.Join("   ",Enumerable.Range(0,4).Where(i=>(match.SeatMask & (1<<i))!=0).Select(i=>(match.IsPilot(i)?BattleNetworkMatch.Callsign(match.PilotSeed,i):"P"+(i+1))+(i==match.LocalSlot?" (YOU)":"")+"  ♥ "+match.Participants[i].Lives)):"Co-op: defend together. Brawl: destroy the enemy base. CTF: capture three flags.";
             heading.text=ended&&BattleModeRules.IsTeamMode(match.Mode)?(match.Winner>=0?"TEAM "+(BattleSimulation.TeamForSlot(match.Winner)+1)+" WINS":"DRAW"):ended?(match.Mode==BattleMode.Versus?(match.Winner>=0?"PLAYER "+(match.Winner+1)+" WINS":"DRAW"):(match.Won?"STAGE CLEAR":"BASE LOST / TEAM ELIMINATED")):quick?"GET READY TO BATTLE":"BATTLE TOGETHER";
             status.text=Session.Status+(connected&&match&&!match.Started?"\n"+(Session.QuickMatching?(match.RequiredPlayers==4?"The match starts when four players join.":"The match starts when two players join."):Session.IsHost?"Start when everyone has joined.":"Waiting for the host to start."):"");
             if(quick&&!ended)
             {
-                roster.text=match?match.OccupiedCount+" / "+match.RequiredPlayers+" READY":"SEARCHING FOR A MATCH";
+                roster.text=match?MatchmakingScreen.ReadyText(match.OccupiedCount,match.RequiredPlayers,match.PilotMask):"SEARCHING FOR A MATCH";
                 status.text=match&&match.OccupiedCount>=match.RequiredPlayers?"Match starting soon...":connected?(match&&match.RequiredPlayers==4?"Defend your eagle and destroy the opposing base.":"Waiting for another player to join..."):"Finding a match...";
             }
             else if(quick&&ended)status.text="Match complete.";
