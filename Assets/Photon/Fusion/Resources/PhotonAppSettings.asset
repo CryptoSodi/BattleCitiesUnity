@@ -19,7 +19,7 @@ MonoBehaviour:
     AppIdChat: 
     AppIdVoice: 
     AppIdVideo: 
-    AppVersion: battlecities-8
+    AppVersion: battlecities-14
     UseNameServer: 1
     FixedRegion: 
     Server: 

@@ -19,11 +19,12 @@ namespace BattleCities.LevelEditor
         public static string CanonicalBuilding(string key) => key == "draft_building_blue" ? DefaultBuilding : key == "draft_building_coral" ? BuildingTypes[1] : key;
         public static bool IsBuilding(string key) => Array.IndexOf(BuildingTypes, CanonicalBuilding(key)) >= 0;
         public static string BuildingLabel(string key) { int index = Array.IndexOf(BuildingTypes, CanonicalBuilding(key)); return index >= 0 ? BuildingLabels[index] : key; }
-        public static string DisplayLabel(string key) => IsTree(key) ? TreeLabel(key) : IsBuilding(key) ? BuildingLabel(key) : (key ?? "").ToUpperInvariant();
+        public static string DisplayLabel(string key) => IsTree(key) ? TreeLabel(key) : IsBuilding(key) ? BuildingLabel(key) : FoundryBrushes.Label(key) ?? (key ?? "").ToUpperInvariant();
         public static bool IsTree(string key) => Array.IndexOf(TreeTypes, key) >= 0;
         public static string TreeLabel(string key) { int index = Array.IndexOf(TreeTypes, key); return index >= 0 ? TreeLabels[index] : key; }
         public static bool IsSurface(string key) => Array.IndexOf(SurfaceTypes, key) >= 0;
         public static bool Allows(LevelElementKind kind, string key) =>
+            kind == LevelElementKind.Foundry ? FoundryBrushes.Label(key) != null :
             kind == LevelElementKind.Terrain ? (Array.IndexOf(Terrain, key) >= 0 || IsSurface(key)) :
             kind == LevelElementKind.Prop ? IsTree(key) || IsBuilding(key) :
             kind == LevelElementKind.PlayerSpawn ? key == "player" :

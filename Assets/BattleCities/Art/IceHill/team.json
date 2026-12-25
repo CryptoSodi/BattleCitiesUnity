@@ -1,0 +1,31 @@
+{
+  "field": {"widthTiles":13,"heightTiles":13},
+  "terrain": {
+    "regions": [
+      {"type":"ice","x":80,"y":192,"width":672,"height":80},
+      {"type":"ice","x":80,"y":560,"width":672,"height":80},
+      {"type":"ice","x":80,"y":272,"width":80,"height":288},
+      {"type":"ice","x":672,"y":272,"width":80,"height":288},
+      {"type":"steel","x":256,"y":384,"width":320,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":256,"y":112,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":256,"y":656,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":512,"y":112,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"steel","x":512,"y":656,"width":64,"height":64,"damage":{"invulnerable":true}},
+      {"type":"brick","x":96,"y":144,"width":80,"height":32},
+      {"type":"brick","x":96,"y":656,"width":80,"height":32},
+      {"type":"brick","x":656,"y":144,"width":80,"height":32},
+      {"type":"brick","x":656,"y":656,"width":80,"height":32},
+      {"type":"brick","x":16,"y":368,"width":32,"height":96},
+      {"type":"brick","x":784,"y":368,"width":32,"height":96}
+    ]
+  },
+  "ground": {"regions":[{"type":"road","x":0,"y":0,"width":832,"height":832}]},
+  "objects": [],
+  "lights": [],
+  "spawn": {
+    "player": {"locations":[{"x":256,"y":768}]},
+    "enemy": {"locations":[{"x":0,"y":0},{"x":768,"y":0}],"list":[]}
+  },
+  "base": {"x":352,"y":736},
+  "rivalBase": {"x":352,"y":0}
+}

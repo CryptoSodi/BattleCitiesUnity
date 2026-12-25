@@ -13,13 +13,16 @@ namespace BattleCities.Editor
     /// <summary>Shared configuration for the live Editor and command-line release builds.</summary>
     public static class AutomationBuild
     {
+        public static bool IsAndroidDevnetProfile => PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android) == "sol.battle.cities.devnet"
+            && PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android).Split(';').Contains("BATTLECITIES_ANDROID_DEVNET");
         [Serializable]
         public sealed class Request
         {
             public string version, target, outputPath, reportPath;
             public int androidVersionCode;
-            public bool buildAppBundle, testNetwork, exportAndroidProject;
+            public bool buildAppBundle, testNetwork, exportAndroidProject, useDebugSigning;
             public string androidApplicationId;
+            public string remoteArtBaseUrl;
         }
 
         [Serializable]
@@ -66,11 +69,23 @@ namespace BattleCities.Editor
             if (!BuildPipeline.IsBuildTargetSupported(BuildPipeline.GetBuildTargetGroup(target), target))
                 throw new BuildFailedException("Install " + request.target + " build support for this project's Unity version in Unity Hub.");
             PlayerSettings.bundleVersion = request.version;
+            if(request.useDebugSigning && (request.target != "Android" || !request.testNetwork || request.androidApplicationId != "sol.battle.cities.devnet"))
+                throw new BuildFailedException("Debug signing is restricted to the isolated devnet test application.");
             EditorUserBuildSettings.development = false;
             EditorUserBuildSettings.allowDebugging = false;
             EditorUserBuildSettings.connectProfiler = false;
             if (request.target == "Android")
             {
+                const string devnetDefine = "BATTLECITIES_ANDROID_DEVNET";
+                var androidDefines = PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android)
+                    .Split(';').Where(value => !string.IsNullOrWhiteSpace(value) && value != devnetDefine).ToList();
+                if(request.testNetwork) {
+                    if(request.androidApplicationId != "sol.battle.cities.devnet") throw new BuildFailedException("Android devnet builds require the isolated test application ID.");
+                    androidDefines.Add(devnetDefine);
+                    PlayerSettings.productName = "Battle Cities Devnet";
+                }
+                PlayerSettings.SetScriptingDefineSymbols(NamedBuildTarget.Android,string.Join(";",androidDefines));
+                if(request.useDebugSigning) PlayerSettings.Android.useCustomKeystore = false;
                 if (request.androidVersionCode < 1)
                     throw new BuildFailedException("Android version code must be positive.");
                 if (!string.IsNullOrEmpty(request.androidApplicationId))
@@ -126,7 +141,6 @@ namespace BattleCities.Editor
                 // Network selection is runtime hostname-based; remove the obsolete build override.
                 PlayerSettings.SetScriptingDefineSymbols(NamedBuildTarget.WebGL, string.Join(";", defines));
             }
-            else if (request.testNetwork) throw new BuildFailedException("The test deployment currently supports WebGL only.");
             AssetDatabase.SaveAssets();
         }
 
@@ -143,12 +157,39 @@ namespace BattleCities.Editor
             ConfigureFromFile(path);
             var request = ReadRequest(path);
             Directory.CreateDirectory(Path.GetDirectoryName(request.outputPath));
+            using var remoteArt = RemoteGameArtBuild.Prepare(request.remoteArtBaseUrl, Path.Combine(Path.GetDirectoryName(request.outputPath), "RemoteArt"));
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = scenes, locationPathName = request.outputPath,
                 target = (BuildTarget)Enum.Parse(typeof(BuildTarget), request.target),
+                assetBundleManifestPath = RemoteGameArtBuild.ManifestPath,
                 options = BuildOptions.DetailedBuildReport
             });
+            if (remoteArt != null && report.packedAssets.SelectMany(pack => pack.contents)
+                .Any(asset => asset.sourceAssetPath.StartsWith("Assets/BattleCities/RemoteArtBuildStaging/", StringComparison.Ordinal)))
+                throw new BuildFailedException("Remote artwork is still referenced by local content and was duplicated into the APK.");
+            if (remoteArt != null)
+            {
+                var startupTextures = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal) {
+                    "Assets/BattleCities/UI/Art/main-menu/branding/battle-cities-splash-logo.png"
+                };
+                var duplicated = report.packedAssets.SelectMany(pack => pack.contents).Select(asset => asset.sourceAssetPath)
+                    .Where(path => !string.IsNullOrEmpty(path) && !startupTextures.Contains(path)
+                        && RemoteGameArtBuild.RemoteTexturePaths.Contains(path)).Distinct().OrderBy(path => path).ToArray();
+                if (duplicated.Length != 0)
+                    throw new BuildFailedException("OTA textures are still referenced by the APK: " + string.Join(", ", duplicated));
+                var localImages = report.packedAssets.SelectMany(pack => pack.contents).Select(asset => asset.sourceAssetPath)
+                    .Where(path => !string.IsNullOrEmpty(path) && path.StartsWith("Assets/", StringComparison.Ordinal)
+                        && !startupTextures.Contains(path) && AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(Texture2D))
+                    .Distinct().OrderBy(path => path).ToArray();
+                if (localImages.Length != 0)
+                    throw new BuildFailedException("Non-startup images remain in the APK: " + string.Join(", ", localImages));
+                var models = report.packedAssets.SelectMany(pack => pack.contents)
+                    .Select(asset => asset.sourceAssetPath).Where(path => new[] { ".glb", ".gltf", ".fbx", ".obj" }
+                    .Contains(Path.GetExtension(path).ToLowerInvariant())).Distinct().ToArray();
+                if (models.Length != 0) throw new BuildFailedException("3D models remain in APK: " + string.Join(", ", models));
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(request.reportPath), "remote-model-verification.txt"), "PASS: no 3D source models, remote roots or non-startup OTA textures in player build.");
+            }
             var summary = report.summary;
             var receipt = new Receipt
             {

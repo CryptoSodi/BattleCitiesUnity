@@ -16,6 +16,24 @@ Open **Battle Cities > Level Editor > Open editor**, or open `Assets/BattleCitie
 - **Small** is the default paint size: 32 x 32 units, so four small tiles form one 64 x 64 large tile. **Large** paints 64 x 64; **Fine** paints 16 x 16. The grid shows the current subdivision. Terrain painting and erasing affect only that footprint; spawns and the base keep their gameplay sizes.
 - Editor actions use flat square-cornered controls. A gold tile marks the active brush/tool, and a cyan border marks hover or keyboard focus. Thumbnail artwork reuses the game models and terrain materials.
 
+## Copper Foundry
+
+Open **MAPS > Foundry Crossing** for an editable 15 × 13 example. Choose **SAVE AS** to keep your own copy. For a blank layout, choose **NEW** and scroll down to **COPPER FOUNDRY** under **ELEMENTS**. The same brushes are in the LevelEditor object's Inspector for Scene view.
+
+**DECK + PIPES** toggles the steel floor, perimeter pipework and corner vents. It follows the map dimensions. Turning it off keeps the painted pieces. Existing ground details and props on imported maps remain in place.
+
+| Brush | Footprint in large tiles | Behavior |
+| --- | --- | --- |
+| Furnace | 3 × 3 | Indestructible steel with a glowing grate, smoke and sparks |
+| Lava Bay | 2 × 3 | Framed, animated lava using normal lava terrain rules |
+| X Steel, Plate | 1 × 1 | Two styles of indestructible steel |
+| Kiln Brick | Current paint size | Breakable masonry with per-fragment damage settings |
+| Steam Vent | 1 × 1 | Walkable decoration with steam in playtests |
+
+Click the upper-left cell to paint, or use **Select** to drag a piece. Fixed modules move and erase as a whole. Erase one before painting across it. **Kiln Brick** supports partial erasing at the current snap size. **Validate** checks sizes, alignment and terrain overlaps.
+
+The saved JSON keeps ordinary terrain in the gameplay map and stores Foundry presentation in the `editor.foundry` section. Keep that section when sharing drafts. **TEST LEVEL** runs the existing local solo sandbox with effects. This workflow does not publish a map or register an online arena. Run **Battle Cities > Level Editor > Validate Foundry brushes** to check the brushes and example.
+
 ## Damage properties
 
 Select brick, steel, or a bullet-blocking prop and enable **Override Damage**. Set Hit Points, Invulnerable, Normal Shots, and Power Shots + Splash. These are actual simulation properties, not preview-only settings.
@@ -53,6 +71,6 @@ Run **Battle Cities > Level Editor > Validate building family** for the 11 build
 
 ## Concept map library
 
-Use **MAPS** in the editor title bar, or **Battle Cities > Level Editor > Concept maps**, to open Canal Crossroads, Timber Ambush or Ironworks Yard. These 25 x 25 templates open as editable copies and the previous draft is backed up automatically. Save As keeps your own version. Source IDs and design notes are on each element in the Inspector.
+Use **MAPS** in the editor title bar, or **Battle Cities > Level Editor > Concept maps**, to open Canal Crossroads, Timber Ambush, Ironworks Yard (25 x 25) or Foundry Crossing (15 x 13). These templates open as editable copies and the previous draft is backed up automatically. Save As keeps your own version. Source IDs and design notes are on each element in the Inspector.
 
 See [Concept map notes](ConceptMaps/README.md) for replacement models, supported behavior and pending mechanics, [the supplied specification](ConceptMaps/Design-v1.md) for exact placements, and `ConceptMaps/Previews` for rendered previews. **Validate concept maps** checks source placements and full tank routes without changing the current draft.

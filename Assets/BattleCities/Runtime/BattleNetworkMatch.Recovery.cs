@@ -17,13 +17,37 @@ namespace BattleCities.Multiplayer
         private bool snapshotPending;
         public bool CanReconnect(string token)=>!string.IsNullOrEmpty(token)&&Enumerable.Range(0,4).Any(i=>PlayerTokens[i].ToString()==token);
 
+        private int FindOpenSeat()
+        {
+            int reserved = 0;
+            bool compete = Mode == Core.BattleMode.TeamBattle && BattleSession.Instance.QuickMatching;
+            for (int i = 0; i < RequiredPlayers; i++)
+            {
+                if (Players[i] != PlayerRef.None || PlayerTokens[i].ToString().Length != 0)
+                    reserved |= 1 << i;
+                else if (!compete)
+                    return i;
+            }
+            return compete ? PilotQueue.NextSeat(reserved, PilotMask, incomingPlayer: true) : -1;
+        }
+
         private void UpdateMembership()
         {
             var active=Runner.ActivePlayers.ToArray();
             for(int slot=0;slot<4;slot++)
             {
                 if(Players[slot]==PlayerRef.None||active.Contains(Players[slot]))continue;
-                Simulation.DropCarriedFlag(slot);Players.Set(slot,PlayerRef.None);disconnectedAt[slot]=Time.realtimeSinceStartup;inputInitialized[slot]=false;
+                Simulation?.DropCarriedFlag(slot);
+                Players.Set(slot,PlayerRef.None);
+                inputInitialized[slot]=false;
+                if(Simulation==null || (!Simulation.MatchStarted && Mode == Core.BattleMode.TeamBattle && BattleSession.Instance.QuickMatching))
+                {
+                    // A pregame departure releases its seat immediately.
+                    Simulation?.SetParticipant(slot,false);
+                    PlayerTokens.Set(slot,default);
+                    disconnectedAt[slot]=-1;
+                }
+                else disconnectedAt[slot]=Time.realtimeSinceStartup;
             }
             foreach(var player in active)
             {
@@ -32,21 +56,23 @@ namespace BattleCities.Multiplayer
                 // Fusion may not expose a token for the local host.
                 if(string.IsNullOrEmpty(token)&&player==Runner.LocalPlayer)token=BattleSession.Instance.LocalTokenKey;
                 int slot=Enumerable.Range(0,4).Where(i=>PlayerTokens[i].ToString()==token).DefaultIfEmpty(-1).First();
-                if(slot<0&&!Simulation.MatchStarted)slot=Enumerable.Range(0,RequiredPlayers).Where(i=>Players[i]==PlayerRef.None&&PlayerTokens[i].ToString().Length==0).DefaultIfEmpty(-1).First();
+                if(slot<0&&Simulation?.MatchStarted!=true)slot=FindOpenSeat();
                 if(slot<0||string.IsNullOrEmpty(token)){Runner.Disconnect(player);continue;}
+                if (IsPilot(slot)) PilotMask &= ~(1 << slot);
                 PlayerTokens.Set(slot,token);Players.Set(slot,player);disconnectedAt[slot]=-1;
                 inputInitialized[slot]=false;chargeSeconds[slot]=0;
             }
             for(int slot=0;slot<4;slot++)
             {
-                if(disconnectedAt[slot]<0||Time.realtimeSinceStartup-disconnectedAt[slot]<30)continue;
+                if(IsPilot(slot)||disconnectedAt[slot]<0||Time.realtimeSinceStartup-disconnectedAt[slot]<30)continue;
                 Simulation.SetParticipant(slot,false);PlayerTokens.Set(slot,default);disconnectedAt[slot]=-1;
             }
+            UpdatePilots();
         }
 
         private async void UpdateRecoverySnapshot()
         {
-            if(BattleDedicatedServer.Requested||snapshotPending||Time.realtimeSinceStartup<nextSnapshotAt)return;
+            if(Runner.GameMode==GameMode.Single||BattleDedicatedServer.Requested||snapshotPending||Time.realtimeSinceStartup<nextSnapshotAt)return;
             snapshotPending=true;nextSnapshotAt=Time.realtimeSinceStartup+3;
             try
             {
@@ -65,7 +91,7 @@ namespace BattleCities.Multiplayer
             if(CheckpointLength<=0||CheckpointLength>CheckpointCapacity)throw new InvalidOperationException("No valid recovery checkpoint.");
             Game.StopRecordingForRecovery();
             Simulation.RestoreNetworkCheckpoint(ReadCheckpoint());
-            for(int i=0;i<4;i++){Players.Set(i,PlayerRef.None);disconnectedAt[i]=Time.realtimeSinceStartup;inputInitialized[i]=false;}
+            for(int i=0;i<4;i++){Players.Set(i,PlayerRef.None);disconnectedAt[i]=IsPilot(i)?-1:Time.realtimeSinceStartup;inputInitialized[i]=false;}
             recoveryReadyAt=Time.realtimeSinceStartup+5;
             EventSequence=0;Publish();
             Runner.SessionInfo.IsOpen=true;Runner.SessionInfo.IsVisible=!Simulation.MatchStarted;

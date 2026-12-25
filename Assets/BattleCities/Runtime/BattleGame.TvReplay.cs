@@ -25,7 +25,7 @@ namespace BattleCities
         {
             ReplayJson.Validate(recording);
             if(!target)throw new ArgumentNullException(nameof(target));
-            var template=Resources.Load<GameObject>("TvReplayRig");
+            var template=RemoteGameArt.Load<GameObject>("TvReplayRig");
             if(!template||template.activeSelf)throw new InvalidOperationException("TV replay renderer is unavailable.");
             var root=Instantiate(template);root.name="TV replay renderer";
             var game=root.GetComponent<BattleGame>();
@@ -46,12 +46,6 @@ namespace BattleCities
                 return game;
             }
             catch {game.ReleaseTvReplay();throw;}
-        }
-        void DrawTvReplayPickup()
-        {
-            if(Simulation.PickupType==null||!PowerupAtlas||!BattleHud.TryPowerupUv(Simulation.PickupType,out var uv))return;
-            effects.Pickup(World(Simulation.PickupX,Simulation.PickupY,.7f),PowerupAtlas,uv,
-                pickupSparkles.Texture,Simulation.Tick*BattleSimulation.StepSeconds,gameCamera);
         }
         void IsolateTvReplayVisuals()
         {

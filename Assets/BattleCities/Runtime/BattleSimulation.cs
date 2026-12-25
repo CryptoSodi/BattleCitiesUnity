@@ -85,8 +85,15 @@ namespace BattleCities.Core
         public const float MovementHalfSize = 32;
         public int Slot = -1;
         public int Id, Tier, Health = 3;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)] public int StatsVersion;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)] public int UpgradeLevel;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)] public float RapidFire;
         public static int StartingHealth(int tier,bool player) => player?5:tier==3?6:tier==2?4:3;
-        public int MaxHealth => StartingHealth(Tier,Player);
+        public TankStats Stats => TankProfiles.Get(Tier,Player);
+        public int MaxHealth => StatsVersion==0?StartingHealth(Tier,Player):Stats.Health;
+        public int Rounds => StatsVersion==0?1:Stats.Rounds;
+        public int FirePower => StatsVersion==0?1:Stats.Power+(UpgradeLevel>=3?1:0);
+        public float ShellSpeed => StatsVersion==0?(Player?Tier>=1:Tier==2)?900:600:UpgradeLevel>=1?900:Stats.ShellSpeed;
         public bool Player, Drop, Alive = true, Moving;
         public float X, Y, Shield, Cooldown, Think, FireDelay, Slide, SpeedBoost;
         public float SinkDepth;
@@ -99,7 +106,7 @@ namespace BattleCities.Core
         public Box Bounds => new Box(X-32, Y-32, 64, 64);
         public Box MovementBounds => MovementBox(X,Y);
         public static Box MovementBox(float x,float y) => new Box(x-MovementHalfSize,y-MovementHalfSize,MovementHalfSize*2,MovementHalfSize*2);
-        public float Speed => Player ? 180*(SpeedBoost>0?1.5f:1) : Tier == 1 ? 240 : 120;
+        public float Speed => (StatsVersion==0?(Player?180:Tier==1?240:120):Stats.MovementSpeed)*(Player&&SpeedBoost>0?1.5f:1);
     }
     public sealed class ShotState
     {
@@ -128,17 +135,22 @@ namespace BattleCities.Core
         public event Action<TurretState> TurretFired;
         public event Action<TurretState> TurretHit;
         public event Action<TurretState> TurretDestroyed;
-        public int SecondaryCount => EquippedSecondary==SecondaryAttack.LandDrone?LandDrones.Count(d=>d.Alive&&OwnedSecondary(d.OwnerSlot)):EquippedSecondary==SecondaryAttack.PatrolDrone?Drones.Count(d=>OwnedSecondary(d.OwnerSlot)):EquippedSecondary==SecondaryAttack.GroundTurret?Turrets.Count(t=>OwnedSecondary(t.OwnerSlot)):Mines.Count(m=>OwnedSecondary(m.OwnerSlot));
-        public int SecondaryLimit => EquippedSecondary==SecondaryAttack.LandDrone?1:EquippedSecondary==SecondaryAttack.PatrolDrone?MaximumDrones:EquippedSecondary==SecondaryAttack.GroundTurret?MaximumTurrets:MaximumMines;
+        public int SecondaryCount => SecondaryCountFor(EquippedSecondary);
+        public int SecondaryLimit => SecondaryLimitFor(EquippedSecondary);
+        public int SecondaryCountFor(SecondaryAttack ability) => ability==SecondaryAttack.LandDrone?LandDrones.Count(d=>d.Alive&&OwnedSecondary(d.OwnerSlot)):ability==SecondaryAttack.PatrolDrone?Drones.Count(d=>OwnedSecondary(d.OwnerSlot)):ability==SecondaryAttack.GroundTurret?Turrets.Count(t=>OwnedSecondary(t.OwnerSlot)):Mines.Count(m=>m.Alive&&OwnedSecondary(m.OwnerSlot));
+        public int SecondaryLimitFor(SecondaryAttack ability) => ability==SecondaryAttack.LandDrone?1:ability==SecondaryAttack.PatrolDrone?MaximumDrones:ability==SecondaryAttack.GroundTurret?MaximumTurrets:MineLimitVersion==0?5:MaximumMines;
         public const float MineArmSeconds = .8f, SecondaryCooldownSeconds = 2f;
-        public const int MaximumMines = 5;
+        public const int MaximumMines = 4;
+        public int MineLimitVersion { get; private set; } = 1;
+        public int PowerupRosterVersion { get; private set; } = 1;
+        public int WipeoutDamageVersion { get; private set; } = 1;
         private SecondaryAttack offlineSecondary = SecondaryAttack.Mine;
         public SecondaryAttack EquippedSecondary { get => IsMultiplayer ? Participants[actingSlot >= 0 ? actingSlot : LocalPlayerSlot].Secondary : offlineSecondary; set { if(IsMultiplayer) Participants[actingSlot >= 0 ? actingSlot : LocalPlayerSlot].Secondary=value; else offlineSecondary=value; } }
         private float offlineSecondaryCooldown;
         public float SecondaryCooldown { get => IsMultiplayer ? Participants[actingSlot >= 0 ? actingSlot : LocalPlayerSlot].SecondaryCooldown : offlineSecondaryCooldown; private set { if(IsMultiplayer) Participants[actingSlot >= 0 ? actingSlot : LocalPlayerSlot].SecondaryCooldown=value; else offlineSecondaryCooldown=value; } }
         public string SecondaryStatus { get; private set; } = "";
         private Facing? playerMoveIntent;
-        public bool CanUseSecondary => !Lost && !Won && intro<=0 && Player!=null && EquippedSecondary!=SecondaryAttack.None && SecondaryCooldown<=0 && SecondaryCount<SecondaryLimit;
+        public bool CanUseSecondary => !Lost && !Won && (!IsMultiplayer||MatchStarted) && intro<=0 && Player!=null && EquippedSecondary!=SecondaryAttack.None && SecondaryCooldown<=0 && SecondaryCount<SecondaryLimit;
         public event Action<MineState> MineDetonated;
         public int Width { get; private set; }
         public int Height { get; private set; }
@@ -161,7 +173,7 @@ namespace BattleCities.Core
         public event Action TerrainChanged;
         public Box BaseBounds { get; private set; }
         public TankState Player => Tanks.Find(t => t.Player && t.Alive && (!IsMultiplayer || t.Slot == (actingSlot >= 0 ? actingSlot : LocalPlayerSlot)));
-        public bool CanAcceptPlayerFire => !Lost&&!Won&&intro<=0&&Player!=null;
+        public bool CanAcceptPlayerFire => !Lost&&!Won&&(!IsMultiplayer||MatchStarted)&&intro<=0&&Player!=null;
         public int Remaining => wave.Length - spawned + Tanks.Count(t => !t.Player && t.Alive);
         public int TotalEnemies => wave.Length;
         public event Action<Wall> WallDestroyed;
@@ -174,19 +186,39 @@ namespace BattleCities.Core
         private EnemySpec[] wave;
         private Point[] enemySpawns;
         private Point playerSpawn;
+        public Point PlayerRespawnPoint {
+            get {
+                var origin=IsMultiplayer&&LocalPlayerSlot>=0&&LocalPlayerSlot<MaxPlayers?onlineSpawns[LocalPlayerSlot]:null;
+                return origin!=null?new Point{x=origin.x,y=origin.y}:new Point{x=playerSpawn.x+32,y=playerSpawn.y+32};
+            }
+        }
         private int spawned, nextId, spawnIndex;
-        private float spawnTimer = .16f, respawnTimer, intro = 2;
+        private float spawnTimer = .16f, respawnTimer, intro;
+        // Start rules: v0 delayed controls, v1 immediate controls, v2 shorter opening protection.
+        public const int CurrentStartControlVersion = 2;
+        public int StartControlVersion { get; private set; } = CurrentStartControlVersion;
+        private const float OpeningShieldSeconds = 1.5f, RespawnShieldSeconds = 3.5f;
+        private float SpawnShieldSeconds => Tick==0 && StartControlVersion>=2 ? OpeningShieldSeconds : RespawnShieldSeconds;
         private uint random = 12345;
-        public float PlayerNormalReloadSeconds { get; }
-        public float PlayerUpgradedNormalReloadSeconds { get; }
+        public float PlayerNormalReloadSeconds { get; private set; }
+        public float PlayerUpgradedNormalReloadSeconds { get; private set; }
 
-        private readonly int initialPlayerTier;
-        public BattleSimulation(MapData map, int stage = 1, float normalReloadSeconds = .12f, float upgradedNormalReloadSeconds = .08f, int playerTier = 0)
+        private int initialPlayerTier;
+        public int SelectedTankTier => initialPlayerTier;
+        public BattleSimulation(MapData map, int stage = 1, float normalReloadSeconds = .12f, float upgradedNormalReloadSeconds = .08f, int playerTier = 0, int tankStatsVersion = TankProfiles.Version)
         {
+            if(tankStatsVersion<0||tankStatsVersion>TankProfiles.Version)throw new ArgumentOutOfRangeException(nameof(tankStatsVersion));
+            TankStatsVersion=tankStatsVersion;
             initialPlayerTier=Math.Max(0,Math.Min(3,playerTier));
             PlayerNormalReloadSeconds=ValidReloadSeconds(normalReloadSeconds,.12f);
             PlayerUpgradedNormalReloadSeconds=ValidReloadSeconds(upgradedNormalReloadSeconds,.08f);
             Stage=stage; Width=(map.field?.widthTiles ?? 13)*64; Height=(map.field?.heightTiles ?? 13)*64;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            HasSleigh=Width==832 && Height==832 && map.ground?.regions?.Any(r=>r?.type=="christmas-village"
+                && r.x==0 && r.y==0 && r.width==Width && r.height==Height)==true;
+            HasMetro=Width==832 && Height==832 && map.ground?.regions?.Any(r=>r?.type=="neon-rail"
+                && r.x==0 && r.y==MetroPass.TrackY && r.width==Width && r.height==MetroPass.TrackHeight)==true;
+#endif
             foreach (var r in BattleBridgeLayout.TerrainRegions(map)) AddRegion(r.type, r.x,r.y,r.width,r.height,r.damage);
             foreach (var item in map.objects ?? Array.Empty<MapObjectData>()) AddEnvironmentObject(item);
             float bx=map.@base?.x ?? Width/2-64, by=map.@base?.y ?? Height-96;
@@ -259,15 +291,28 @@ namespace BattleCities.Core
             unchecked { random+=0x6d2b79f5;uint t=random;t=(t^(t>>15))*(t|1);t^=t+(t^(t>>7))*(t|61);return min+(int)(((t^(t>>14))/4294967296.0)*(max-min)); }
         }
         public static void Vector(Facing d,out float x,out float y) { x=d==Facing.Right?1:d==Facing.Left?-1:0; y=d==Facing.Down?1:d==Facing.Up?-1:0; }
-        private void SpawnPlayer() { Tanks.Add(new TankState{Id=++nextId,Player=true,Tier=initialPlayerTier,Health=TankState.StartingHealth(initialPlayerTier,true),X=playerSpawn.x+32,Y=playerSpawn.y+32,Shield=3.5f}); }
+        private void SpawnPlayer() { var tank=NewTank(initialPlayerTier,true);tank.Id=++nextId;tank.X=playerSpawn.x+32;tank.Y=playerSpawn.y+32;tank.Shield=SpawnShieldSeconds;Tanks.Add(tank); }
         public void Step(Command command)
         {
             if(Lost || Won) return;
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if((HasMetro||HasSleigh) && Tick==0 && Mode==BattleMode.TeamBattle)ArenaEventSeed=random;
+#endif
             Tick++; const float dt=StepSeconds;
             playerMoveIntent=command.Move;
             if(intro>0) {intro-=dt;return;}
             if(!IsMultiplayer)SecondaryCooldown=Math.Max(0,SecondaryCooldown-dt);
             Freeze=Math.Max(0,Freeze-dt);ZoomOut=Math.Max(0,ZoomOut-dt);
+            if(IsTeamBattle&&Participants[1].InventoryDefence>0)
+            {
+                var defence=Participants[1];defence.InventoryDefence=Math.Max(0,defence.InventoryDefence-dt);
+                if(defence.InventoryDefence<=0)
+                {
+                    foreach(var w in Terrain.Where(w=>defence.InventoryDefenceBricks!=null&&defence.InventoryDefenceBricks.Contains(w.Id)))w.Alive=true;
+                    Terrain.RemoveAll(w=>defence.InventoryDefenceWalls!=null&&defence.InventoryDefenceWalls.Contains(w.Id));
+                    defence.InventoryDefenceWalls=defence.InventoryDefenceBricks=null;TerrainChanged?.Invoke();
+                }
+            }
             if(defenceTimer>0)
             {
                 defenceTimer-=dt;
@@ -279,7 +324,7 @@ namespace BattleCities.Core
                 }
             }
             if(PickupType!=null){PickupTime-=dt;if(PickupTime<=0)PickupType=null;}
-            foreach(var t in Tanks) { t.Shield=Math.Max(0,t.Shield-dt);t.Cooldown=Math.Max(0,t.Cooldown-dt);t.SpeedBoost=Math.Max(0,t.SpeedBoost-dt);t.Moving=false;PrepareTerrain(t); }
+            foreach(var t in Tanks) { t.Shield=Math.Max(0,t.Shield-dt);t.Cooldown=Math.Max(0,t.Cooldown-dt);t.SpeedBoost=Math.Max(0,t.SpeedBoost-dt);t.RapidFire=Math.Max(0,t.RapidFire-dt);t.Moving=false;PrepareTerrain(t); }
             if(IsMultiplayer) UpdateParticipants(dt);
             else
             {
@@ -297,7 +342,7 @@ namespace BattleCities.Core
             else if(Lives>0) {respawnTimer-=dt;if(respawnTimer<=0) SpawnPlayer();}
             else Lost=true;
             }
-            if(IsTeamBattle)SpawnTeamReinforcements(dt);
+            if(IsTeamBattle&&!rosterOnly2v2)SpawnTeamReinforcements(dt);
             spawnTimer-=dt;
             if(!IsPvp && spawnTimer<=0 && spawned<wave.Length && Tanks.Count(t=>!t.Player&&t.Alive)<4)
             {
@@ -306,12 +351,16 @@ namespace BattleCities.Core
                 if(!Tanks.Any(t=>t.Alive&&box.Overlaps(t.Bounds))&&!Turrets.Any(t=>t.BlocksPath&&box.Overlaps(t.BlockingBounds)))
                 {
                     var spec=wave[spawned++];int tier=Math.Max(0,"abcd".IndexOf(spec.tier ?? "a"));
-                    Tanks.Add(new TankState{Id=++nextId,Tier=tier,Health=TankState.StartingHealth(tier,false),Drop=spec.drop,X=point.x+32,Y=point.y+32,Direction=Facing.Down,Aim=Facing.Down});
+                    var tank=NewTank(tier,false);tank.Id=++nextId;tank.Drop=spec.drop;tank.X=point.x+32;tank.Y=point.y+32;tank.Direction=tank.Aim=Facing.Down;Tanks.Add(tank);
                     spawnIndex++;spawnTimer=3;if(spec.drop)PickupType=null;
                 }
             }
-            foreach(var t in Tanks) if(t.Alive&&!t.Player&&Freeze<=0) UpdateEnemy(t);
+            foreach(var t in Tanks) if(t.Alive&&!t.Player&&Freeze<=0&&(!IsTeamBattle||!Participants.Where((p,i)=>p.Connected&&!AreAllies(i,t.Slot)).Any(p=>p.InventoryFreeze>0))) UpdateEnemy(t);
             foreach(var t in Tanks)if(t.Alive)UpdateQuicksand(t,dt);
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if(HasMetro)StepMetro();
+            else if(HasSleigh)StepSleigh();
+#endif
             UpdateMines(dt);
             UpdateTurrets(dt);
             UpdateDrones(dt);
@@ -650,13 +699,14 @@ namespace BattleCities.Core
         private static float ValidReloadSeconds(float seconds,float fallback)
         {return float.IsNaN(seconds)||float.IsInfinity(seconds)?fallback:Math.Max(StepSeconds,seconds);}
         public float NormalReloadSeconds(TankState tank)
-        {return tank.Player?(tank.Tier>=2?PlayerUpgradedNormalReloadSeconds:PlayerNormalReloadSeconds):.16f;}
+        {return (tank.Player?((tank.StatsVersion==0?tank.Tier:tank.UpgradeLevel)>=2?PlayerUpgradedNormalReloadSeconds:PlayerNormalReloadSeconds):.16f)/tank.Rounds/(tank.Player&&tank.RapidFire>0?4:1);}
         public bool Fire(TankState tank,bool powerShot=false)
         {
             if(!CanFire(tank))return false;
             Vector(tank.Aim,out var x,out var y);
-            var s=new ShotState{Id=++nextId,Owner=tank.Id,OwnerSlot=tank.Slot,Player=tank.Player,PowerShot=powerShot,Damage=powerShot?3:1,X=tank.X+x*32,Y=tank.Y+y*32,Direction=tank.Aim,Speed=powerShot||(tank.Player?tank.Tier>=1:tank.Tier==2)?900:600,WallDamage=powerShot?2:1};
-            Shots.Add(s);tank.Cooldown=tank.ReloadDuration=powerShot?.25f:NormalReloadSeconds(tank);ShotFired?.Invoke(s);return true;
+            int damage=powerShot?(PowerShotDamageVersion==0?3*tank.FirePower:tank.FirePower+2):tank.FirePower;
+            var s=new ShotState{Id=++nextId,Owner=tank.Id,OwnerSlot=tank.Slot,Player=tank.Player,PowerShot=powerShot,Damage=damage,X=tank.X+x*32,Y=tank.Y+y*32,Direction=tank.Aim,Speed=powerShot?900:tank.ShellSpeed,WallDamage=powerShot?2:1};
+            Shots.Add(s);tank.Cooldown=tank.ReloadDuration=powerShot?.25f/tank.Rounds/(tank.Player&&tank.RapidFire>0?4:1):NormalReloadSeconds(tank);ShotFired?.Invoke(s);return true;
         }
         private void MoveShot(ShotState s)
         {
@@ -810,7 +860,8 @@ namespace BattleCities.Core
         }
         public void SpawnPickup(string type=null,string claim=null)
         {
-            string[] types={"defence","freeze","life","shield","speed","upgrade","zoomout","wipeout"};
+            string[] types=PowerupRosterVersion==0?new[]{"defence","freeze","life","shield","speed","upgrade","zoomout","wipeout"}:
+                new[]{"defence","freeze","life","shield","speed","upgrade","zoomout","wipeout","healmax","heal2","rapid","rapidlong"};
             PickupType=type??types[Next(0,types.Length)];PickupClaim=claim;PickupTime=30;
             var positions=new List<Point>();
             for(int y=32;y<Height-32;y+=32)for(int x=32;x<Width-32;x+=32)
@@ -825,19 +876,58 @@ namespace BattleCities.Core
             if(positions.Count==0){ApplyPowerup(PickupType);if(claim!=null)CurrencyClaimed?.Invoke(claim);PickupType=null;return;}
             var point=positions[Next(0,positions.Count)];PickupX=point.x;PickupY=point.y;
         }
+        private bool applyingInventoryPowerup;
+        public void ApplyPowerupForSlot(string type,int slot)
+        {
+            if(!IsMultiplayer){ApplyPowerup(type);return;}
+            if(slot<0||slot>=MaxPlayers)throw new ArgumentOutOfRangeException(nameof(slot));
+            int previous=actingSlot;bool previousInventory=applyingInventoryPowerup;actingSlot=slot;applyingInventoryPowerup=true;
+            try{ApplyPowerup(type);}finally{actingSlot=previous;applyingInventoryPowerup=previousInventory;}
+        }
         public void ApplyPowerup(string type)
         {
             var p=Player;
             switch(type)
             {
+                case "healmax":if(p!=null)p.Health=p.MaxHealth;break;
+                case "heal2":if(p!=null)p.Health=Math.Min(p.MaxHealth,p.Health+2);break;
+                case "rapid":if(p!=null)p.RapidFire=Math.Max(p.RapidFire,10);break;
+                case "rapidlong":if(p!=null)p.RapidFire=Math.Max(p.RapidFire,60);break;
                 case "shield":if(p!=null)p.Shield=10;break;
-                case "upgrade":if(p!=null)p.Tier=Math.Min(3,p.Tier+1);break;
+                case "upgrade":if(p!=null){
+                    if(p.StatsVersion==0)p.Tier=Math.Min(3,p.Tier+1);
+                    else{
+                        p.UpgradeLevel=Math.Min(3,p.UpgradeLevel+1);
+                        if(p.StatsVersion>=2){p.Tier=Math.Min(3,p.Tier+1);p.Health=Math.Min(p.Health,p.MaxHealth);}
+                    }
+                }break;
                 case "speed":if(p!=null)p.SpeedBoost=10;break;
                 case "life":Lives++;break;
-                case "freeze":Freeze=10;break;
-                case "wipeout":foreach(var t in Tanks.Where(t=>!t.Player&&t.Alive).ToArray())Kill(t,actingSlot);break;
-                case "zoomout":ZoomOut=10;break;
+                case "freeze":if(applyingInventoryPowerup&&IsTeamBattle)Participants[actingSlot].InventoryFreeze=10;else Freeze=10;break;
+                case "wipeout":
+                    if(WipeoutDamageVersion==0)
+                    {foreach(var t in Tanks.Where(t=>!t.Player&&t.Alive).ToArray())Kill(t,actingSlot);}
+                    else
+                    {
+                        int owner=IsMultiplayer?(actingSlot>=0?actingSlot:LocalPlayerSlot):-1;
+                        foreach(var t in Tanks.Where(t=>!t.Player&&t.Alive&&(!IsTeamBattle||!AreAllies(t.Slot,owner))).ToArray())
+                            DamageTank(t,1,owner);
+                    }
+                    break;
+                case "zoomout":if(applyingInventoryPowerup&&IsMultiplayer)Participants[actingSlot].InventoryZoom=10;else ZoomOut=10;break;
                 case "defence":
+                    if(applyingInventoryPowerup&&IsTeamBattle&&TeamForSlot(actingSlot)==1)
+                    {
+                        var defence=Participants[1];
+                        if(defence.InventoryDefence>0){foreach(var w in Terrain.Where(w=>defence.InventoryDefenceWalls.Contains(w.Id)))w.Alive=true;defence.InventoryDefence=17;TerrainChanged?.Invoke();break;}
+                        var home=RivalBaseBounds;var area=new Box(home.X-32,home.Y,128,96);
+                        defence.InventoryDefenceBricks=new List<int>();defence.InventoryDefenceWalls=new List<int>();
+                        foreach(var w in Terrain.Where(w=>w.Brick&&w.Bounds.Overlaps(area)&&!w.Bounds.Overlaps(home)).ToArray()){w.Alive=false;defence.InventoryDefenceBricks.Add(w.Id);}
+                        float x0=home.X-32,y0=home.Y;
+                        for(int x=0;x<4;x++){var wall=new Wall{Id=++nextId,Type="steel",Bounds=new Box(x0+x*32,y0+64,32,32)};Terrain.Add(wall);defence.InventoryDefenceWalls.Add(wall.Id);}
+                        for(int y=0;y<2;y++)foreach(int x in new[]{0,96}){var wall=new Wall{Id=++nextId,Type="steel",Bounds=new Box(x0+x,y0+y*32,32,32)};Terrain.Add(wall);defence.InventoryDefenceWalls.Add(wall.Id);}
+                        defence.InventoryDefence=17;TerrainChanged?.Invoke();break;
+                    }
                     if(defenceTimer>0)
                     {
                         foreach(var w in defenceWalls)w.Alive=true;

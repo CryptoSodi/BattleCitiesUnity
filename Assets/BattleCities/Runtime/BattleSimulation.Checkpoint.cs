@@ -16,6 +16,9 @@ namespace BattleCities.Core
         public byte[] SaveNetworkCheckpoint()
         {
             var envelope=new {version=1,state=ReplayStateData(false),config=ReplayConfiguration(),
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+                ArenaEventSeed,
+#endif
                 InitialTerrainCount,visualSequence,ResultStats,RivalBaseAlive,RivalBaseBounds,teamSpawnTimers,teamSpawnCounts,Flags,FlagScores};
             var bytes=System.Text.Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(envelope));
             using(var output=new MemoryStream())
@@ -64,6 +67,9 @@ namespace BattleCities.Core
             defenceWalls.Clear();defenceBricks.Clear();
             foreach(int id in state["defenceWalls"].ToObject<int[]>())defenceWalls.Add(Terrain.Single(w=>w.Id==id));
             foreach(int id in state["defenceBricks"].ToObject<int[]>())defenceBricks.Add(Terrain.Single(w=>w.Id==id));
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            if(HasMetro||HasSleigh)ArenaEventSeed=(uint?)root["ArenaEventSeed"]??(uint?)root["MetroSeed"]??0;
+#endif
             InitialTerrainCount=(int)root["InitialTerrainCount"];visualSequence=0;
             Array.Copy(root["ResultStats"].ToObject<BattleResultStats[]>(),ResultStats,MaxPlayers);
             RivalBaseAlive=(bool)root["RivalBaseAlive"];RivalBaseBounds=root["RivalBaseBounds"].ToObject<Box>();

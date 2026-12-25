@@ -4,8 +4,14 @@ using Newtonsoft.Json.Linq;
 
 try
 {
+    if(args.Length==3&&args[0]=="--registry")
+    {RankedVerifier.Export(args[1],args[2]);return 0;}
+    if(args.Length==2&&args[0]=="--ranked")
+    {Console.WriteLine(ReplayJson.Write(RankedVerifier.Verify(args[1])));return 0;}
+    if(args.Length==4&&args[0]=="--ranked-fixture")
+    {RankedVerifier.Fixture(args[1],uint.Parse(args[2]),args[3]);return 0;}
     if(args.Length==1&&args[0]=="--self-test")
-    {ReplayChecks.Run();Console.WriteLine("Replay verification tests passed.");return 0;}
+    {ReplayChecks.Run();TankStatsChecks.Run();Console.WriteLine("Replay verification tests passed.");return 0;}
     if(args.Length==2&&args[0]=="--fixture")
     {File.WriteAllText(args[1],ReplayJson.Write(ReplayChecks.Fixture()));Console.WriteLine("Fixture written.");return 0;}
     if(args.Length!=1){Console.Error.WriteLine("Usage: ReplayVerifier <replay.json> | --self-test | --fixture <file>");return 2;}

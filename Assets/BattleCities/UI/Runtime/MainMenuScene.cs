@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using BattleCities.Core;
+using BattleCities.Multiplayer;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -168,18 +170,27 @@ namespace BattleCities.UI
         [SerializeField] private MainMenuApiClient apiClient;
         private Canvas canvas;
         private Vector2 lastSize;
+        private float lastWebPixelRatio=1;
         private Rect lastSafeArea;
         private MainMenuPlatform lastPlatform = (MainMenuPlatform)(-1);
+        private bool lastControllerNavigation;
+        private Selectable[] psg1MenuWithSettings;
+        private readonly GameObject[] psg1PageFocus = new GameObject[5];
+        private GameObject psg1PreviousSelection;
         private InputActionAsset liveInput;
         private InputAction cancel;
         private readonly List<InputActionReference> inputReferences = new List<InputActionReference>();
         private GameObject previousSelection;
         private Button walletLoginButton;
         private bool loading;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void BattleCitiesSetCherryChatHomeVisible(int visible);
+        private bool cherryChatHomeVisible;
+#endif
         private float controllerLegendHideAt = -1;
         private bool controllerLegendHidden;
         private string[] rows = Array.Empty<string>();
-        private readonly List<Text[]> rankingCells = new List<Text[]>();
         private Text roundLabel, roundHeading, rankingAvailability, rankingTitle, matchesColumn, rankingFooter, rankingFooterSubtitle;
         private RectTransform scoresPanel;
         private GameObject emptyTrophy;
@@ -188,7 +199,7 @@ namespace BattleCities.UI
         private bool hasRoundEnd;
         private float nextRoundUpdate;
         public MainMenuPlatform Platform { get => platform; set { platform = value; RefreshLayout(); } }
-        public Button StartButton => startButton;
+        public Button StartButton => soloButton ? soloButton : startButton;
         public Button[] Tabs => tabs;
         public bool IsModalOpen => modal && modal.gameObject.activeSelf;
         public RectTransform Content => content;
@@ -197,12 +208,13 @@ namespace BattleCities.UI
         {
             if(logo)logo.gameObject.SetActive(visible);
             if(startRect)startRect.gameObject.SetActive(visible);
+            if(homeFuelIndicator)homeFuelIndicator.gameObject.SetActive(visible);
             if(statusBar && (lastPlatform==MainMenuPlatform.Psg1 || lastPlatform==MainMenuPlatform.AndroidLandscape))
                 statusBar.gameObject.SetActive(visible);
             if(controls && lastPlatform==MainMenuPlatform.Psg1)
-                controls.gameObject.SetActive(visible && !controllerLegendHidden);
+                controls.gameObject.SetActive(visible && !controllerLegendHidden && !ResponsiveWebLayout.IsBrowserSurface);
             if(howItWorks && (lastPlatform==MainMenuPlatform.Psg1 || lastPlatform==MainMenuPlatform.AndroidLandscape))
-                howItWorks.gameObject.SetActive(visible && (lastPlatform==MainMenuPlatform.AndroidLandscape || controllerLegendHidden));
+                howItWorks.gameObject.SetActive(visible && (lastPlatform==MainMenuPlatform.AndroidLandscape || controllerLegendHidden || ResponsiveWebLayout.IsBrowserSurface));
             SetAndroidTvVisible(!visible,animateTv);
         }
 
@@ -230,6 +242,16 @@ namespace BattleCities.UI
             profileReturnScreen=settingsReturnScreen=null;
             SetHeroVisible(true,false);
         }
+#if UNITY_EDITOR
+        // With both domain and scene reload disabled, Unity retains the active
+        // preview objects and may not run Awake again on the next Play session.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void ResetRetainedEditorStartupView()
+        {
+            foreach(var menu in FindObjectsByType<MainMenuScene>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+                menu.ResetStartupView();
+        }
+#endif
         private void Awake()
         {
             canvas=GetComponent<Canvas>();
@@ -296,18 +318,25 @@ namespace BattleCities.UI
             if(mainFrame && mainFrame.Find("Operations screen"))EnsureOperations();
             if(mainFrame && mainFrame.Find("Settings screen"))EnsureSettings();
             if(mainFrame && mainFrame.Find("Player profile screen"))EnsurePlayerProfile();
+            SetPlayer(PlayerPrefs.GetString("battlecities.playerName","COMMANDER"), PlayerPrefs.GetInt("battlecities.lastScore",0), PlayerPrefs.GetInt("battlecities.highScore",0));
             BindApiClient();
             if(IsPlayerProfileOpen)profileScreen.Resume();
             ResetControllerLegendTimer();
             if(!inputActions){RefreshLayout();return;}
             liveInput=Instantiate(inputActions);
-            SetPlayer(PlayerPrefs.GetString("battlecities.playerName","COMMANDER"), PlayerPrefs.GetInt("battlecities.lastScore",0), PlayerPrefs.GetInt("battlecities.highScore",0));
             RefreshLayout();
         }
         private void Start()
         {
             if (!Application.isPlaying) return;
             RefreshLayout();
+            var session = BattleSession.Instance;
+            if (session && session.TakeInterruptedMatch())
+            {
+                if (EventSystem.current) EventSystem.current.SetSelectedGameObject(competeButton.gameObject);
+                ShowDialog("MATCH INTERRUPTED", "The room closed before the battle started. Choose Compete to try again.");
+                return;
+            }
             if(BattlePreparation.TryTakeRestart(out int restartTier,out int restartStage))
             {EnsureApiClient();EnsurePreBattle();preBattle.OpenRestart(restartTier,restartStage);return;}
             string incomingProfile=ProfileLinks.IncomingPlayer();
@@ -318,11 +347,15 @@ namespace BattleCities.UI
             else if(IsShopOpen){EnsureShop();shop.Open();}
             else if(IsRankingOpen){EnsureRanking();rankingScreen.Open();}
             else if(IsOperationsOpen){EnsureOperations();operations.Resume();}
-            else if (EventSystem.current) EventSystem.current.SetSelectedGameObject(startButton.gameObject);
+            else if (EventSystem.current) EventSystem.current.SetSelectedGameObject(StartButton.gameObject);
         }
         private void OnDisable()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if(cherryChatHomeVisible) { BattleCitiesSetCherryChatHomeVisible(0); cherryChatHomeVisible=false; }
+#endif
             SetInstructionsPage(false);
+            ResetFuelRefill();
             ReleasePaperBackdropMaterials();
             if(androidTvReveal!=null){StopCoroutine(androidTvReveal);androidTvReveal=null;}
             androidTvVisible=false;
@@ -336,6 +369,14 @@ namespace BattleCities.UI
         }
         private void Update()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var cherryLobby=BattleCities.Multiplayer.BattleSession.Instance?.Lobby;
+            bool showCherryChat=Application.isPlaying&&!loading&&!IsModalOpen&&!IsTvScreenOpen&&!(cherryLobby&&cherryLobby.Visible);
+            if(showCherryChat!=cherryChatHomeVisible) { cherryChatHomeVisible=showCherryChat; BattleCitiesSetCherryChatHomeVisible(showCherryChat?1:0); }
+#endif
+            if(Application.isPlaying && IsMatchmaking)UpdateMatchmaking();
+            if(Application.isPlaying)UpdatePsg1MenuShortcuts();
+            if(Application.isPlaying)UpdateFuelRefill();
             if (Application.isPlaying) UpdateInstructionsPage(Time.unscaledDeltaTime);
             if (Application.isPlaying && Time.unscaledTime >= nextRoundUpdate)
             {
@@ -344,8 +385,9 @@ namespace BattleCities.UI
             }
             if (!content || !safeArea) return;
             var size=new Vector2(Screen.width,Screen.height);
-            var resolved=Resolve(size);
-            if(Application.isPlaying && resolved==MainMenuPlatform.Psg1 && !controllerLegendHidden && controllerLegendHideAt>=0)
+            var resolved=Resolve(new Vector2(Screen.safeArea.width,Screen.safeArea.height));
+            if(Application.isPlaying&&resolved==MainMenuPlatform.Psg1&&!ResponsiveWebLayout.IsBrowserSurface&&psgLegendArtRevision!=ScreenUpdates.Revision)ConfigurePsg1MenuLegend();
+            if(Application.isPlaying && resolved==MainMenuPlatform.Psg1 && !ResponsiveWebLayout.IsBrowserSurface && !controllerLegendHidden && controllerLegendHideAt>=0)
             {
                 if(controls && controls.TryGetComponent<CanvasGroup>(out var legendGroup))
                     legendGroup.alpha=Mathf.Clamp01((controllerLegendHideAt-Time.unscaledTime)/.4f);
@@ -355,7 +397,8 @@ namespace BattleCities.UI
                     RefreshLayout();
                 }
             }
-            if(size!=lastSize || Screen.safeArea!=lastSafeArea || resolved!=lastPlatform) RefreshLayout();
+            float webPixelRatio=RuntimePlatformInfo.IsWeb?BattleHudLayout.BrowserPixelRatio:1;
+            if(size!=lastSize || Screen.safeArea!=lastSafeArea || resolved!=lastPlatform || lastControllerNavigation!=RuntimePlatformInfo.UsesControllerNavigation || !Mathf.Approximately(webPixelRatio,lastWebPixelRatio)) RefreshLayout();
         }
         public MainMenuPlatform Resolve(Vector2 size)
         {
@@ -366,26 +409,31 @@ namespace BattleCities.UI
             if(RuntimePlatformInfo.IsPsg1)return MainMenuPlatform.Psg1;
             if(RuntimePlatformInfo.Current==GameRuntimePlatform.Android)
                 return size.x>size.y ? MainMenuPlatform.AndroidLandscape : MainMenuPlatform.Android;
+            if(RuntimePlatformInfo.IsWeb){float ratio=Mathf.Max(1,BattleHudLayout.BrowserPixelRatio);return ResponsiveWebLayout.ForViewport(size.x/ratio,size.y/ratio);}
             if(size.x/Mathf.Max(1,size.y)<.8f)return MainMenuPlatform.Android;
             return MainMenuPlatform.Web;
         }
         public void RefreshLayout()
         {
             if(!content || !safeArea)return;
+            RemoteScreenView.Bind("home",content);
             if(!canvas)canvas=GetComponent<Canvas>();
             lastSize=new Vector2(Screen.width,Screen.height);lastSafeArea=Screen.safeArea;
+            lastWebPixelRatio=RuntimePlatformInfo.IsWeb?BattleHudLayout.BrowserPixelRatio:1;
             var safe=lastSafeArea;
             safeArea.anchorMin=new Vector2(safe.xMin/Mathf.Max(1,Screen.width),safe.yMin/Mathf.Max(1,Screen.height));
             safeArea.anchorMax=new Vector2(safe.xMax/Mathf.Max(1,Screen.width),safe.yMax/Mathf.Max(1,Screen.height));
             safeArea.offsetMin=safeArea.offsetMax=Vector2.zero;
             Canvas.ForceUpdateCanvases();
-            ApplyLayout(Resolve(lastSize),safeArea.rect.size);
+            ApplyLayout(Resolve(new Vector2(safe.width,safe.height)),safeArea.rect.size);
         }
         /// <summary>Also used by the editor preview and layout checks at exact platform resolutions.</summary>
         public void ApplyLayout(MainMenuPlatform target, Vector2 available)
         {
             if(target==MainMenuPlatform.Android && available.x>available.y)
                 target=MainMenuPlatform.AndroidLandscape;
+            EnsurePlayModes();
+            ConfigureWebHeaderActions(target==MainMenuPlatform.Web||target==MainMenuPlatform.Psg1||ResponsiveWebLayout.IsBrowserSurface);
             if(editLayoutInScene && !generatingLayout)
             {
                 ApplyAuthoredLayout(target,available);
@@ -397,7 +445,7 @@ namespace BattleCities.UI
             bool portrait=target==MainMenuPlatform.Android && available.y>available.x;
             bool compact=psg || target==MainMenuPlatform.Android || target==MainMenuPlatform.AndroidLandscape;
             var layout=GetLayout(target);
-            bool hideControllerLegend=psg && controllerLegendHidden;
+            bool hideControllerLegend=psg && (controllerLegendHidden || ResponsiveWebLayout.IsBrowserSurface);
             Vector2 reference=layout.referenceResolution;
             float scale=Mathf.Min(available.x/reference.x,available.y/reference.y);
             if(scale<=0)return;
@@ -517,7 +565,7 @@ namespace BattleCities.UI
             float mw=Mathf.Min(w-70,720),mh=portrait?520:440;
             Place(modalPanel,(w-mw)/2,(h-mh)/2,mw,mh);
             ConfigureNavigation(compact);
-            if(Application.isPlaying && (target!=lastPlatform || inputModule.actionsAsset!=liveInput))ConfigureInput(psg);
+            if(Application.isPlaying && (target!=lastPlatform || inputModule.actionsAsset!=liveInput || lastControllerNavigation!=RuntimePlatformInfo.UsesControllerNavigation))ConfigureInput(psg && !ResponsiveWebLayout.IsBrowserSurface);
             lastPlatform=target;
             ApplyArenaBackdrop(target,available);
             ApplyMenuPresentation();
@@ -525,6 +573,7 @@ namespace BattleCities.UI
         private void ApplyMenuPresentation()
         {
             LayoutLeaderboardEdges();
+            LayoutHomeRankCards();
             ArcadeTextStyles.ApplyGold(scoreLabel,theme?theme.HeadingFont:null);
             ArcadeTextStyles.ApplyGold(leaderboard?leaderboard.Find("Heading/Title")?.GetComponent<Text>():null,
                 theme?theme.HeadingFont:null);
@@ -546,8 +595,11 @@ namespace BattleCities.UI
                     button.navigation=new Navigation { mode=Navigation.Mode.None };
                 }
             }
+            ScreenContent.BindAuthored(content,"home");
             ApplyNavigationTypography();
             RefreshNavigationState();
+            LayoutWebFullscreen();
+            if(IsMatchmaking)matchmaking.Layout(this);
         }
         // Navigation plates fill their slots; their reference composition is slightly wider than tall.
         private const float NavigationAspect=9f/8f;
@@ -570,26 +622,40 @@ namespace BattleCities.UI
             }
         }
         private static void Link(Button b,Selectable up,Selectable down,Selectable left,Selectable right)
-        { b.navigation=new Navigation{mode=Navigation.Mode.Explicit,selectOnUp=up,selectOnDown=down,selectOnLeft=left,selectOnRight=right}; }
+        { if(b)b.navigation=new Navigation{mode=Navigation.Mode.Explicit,selectOnUp=up,selectOnDown=down,selectOnLeft=left,selectOnRight=right}; }
         private void ConfigureNavigation(bool compact)
         {
-            Link(startButton,settingsButton,tabs[0],tabs[0],tabs[4]);
-            Link(settingsButton,compact?tabs[0]:null,startButton,tabs[0],startButton);
-            for(int i=0;i<tabs.Length;i++)Link(tabs[i],compact?startButton:(i==0?settingsButton:tabs[i-1]),compact?startButton:tabs[(i+1)%tabs.Length],compact?tabs[(i+tabs.Length-1)%tabs.Length]:startButton,compact?tabs[(i+1)%tabs.Length]:startButton);
+            var settings=ActiveSettingsButton;
+            Link(StartButton,settings,tabs[0],tabs[0],competeButton?competeButton:tabs[4]);
+            Link(competeButton,settings,tabs[0],StartButton,tabs[4]);
+            Link(settings,compact?tabs[0]:null,StartButton,tabs[0],StartButton);
+            for(int i=0;i<tabs.Length;i++)Link(tabs[i],compact?StartButton:(i==0?settings:tabs[i-1]),compact?StartButton:tabs[(i+1)%tabs.Length],compact?tabs[(i+tabs.Length-1)%tabs.Length]:StartButton,compact?tabs[(i+1)%tabs.Length]:StartButton);
             Link(closeButton,closeButton,closeButton,closeButton,closeButton);
         }
         private void ConfigureInput(bool psg)
         {
             if(!liveInput || !inputModule)return;
+            lastControllerNavigation=RuntimePlatformInfo.UsesControllerNavigation;
+            psg|=lastControllerNavigation;
             if(cancel!=null)cancel.performed-=OnCancel;
+            // The UI module can enable its asset as soon as it is assigned.
+            // Detach it while adding the keyboard and scroll bindings, especially
+            // when scripts reload during Play mode.
+            inputModule.actionsAsset=null;
             liveInput.Disable();
-            inputModule.actionsAsset=liveInput;
             var map=liveInput.FindActionMap(psg?"PSG1":"UI",true);
+            if(psg)Psg1UiInput.BindKeyboard(map.FindAction("Navigate",true),map.FindAction("Submit",true),map.FindAction("Cancel",true));
+            if(RuntimePlatformInfo.IsPsg1){
+                // Space mirrors R1 in the PSG1 menu; Enter remains the submit key.
+                var submit=map.FindAction("Submit",true);
+                for(int i=0;i<submit.bindings.Count;i++)if(submit.bindings[i].path=="<Keyboard>/space")submit.ApplyBindingOverride(i,new InputBinding{overridePath=""});
+            }
+            var wheel=map.FindAction("ScrollWheel");
+            if(wheel==null){wheel=map.AddAction("ScrollWheel",InputActionType.PassThrough,"<Mouse>/scroll");wheel.expectedControlType="Vector2";}
+            inputModule.actionsAsset=liveInput;
             ClearInputReferences();
             inputModule.point=Reference(map.FindAction("Point"));
             inputModule.leftClick=Reference(map.FindAction("Click"));
-            var wheel=map.FindAction("ScrollWheel");
-            if(wheel==null){wheel=map.AddAction("ScrollWheel",InputActionType.PassThrough,"<Mouse>/scroll");wheel.expectedControlType="Vector2";}
             inputModule.scrollWheel=Reference(wheel);
             inputModule.move=Reference(map.FindAction("Navigate"));
             inputModule.submit=Reference(map.FindAction("Submit"));
@@ -603,17 +669,60 @@ namespace BattleCities.UI
         private void ClearInputReferences()
         { foreach(var reference in inputReferences)if(reference)Destroy(reference);inputReferences.Clear(); }
         private void OnCancel(InputAction.CallbackContext ctx) { Back(); }
+        private void UpdatePsg1MenuShortcuts()
+        {
+            if(!RuntimePlatformInfo.IsPsg1||loading||!EventSystem.current||tabs==null||tabs.Length<5)return;
+            var pad=Gamepad.current;var keyboard=Keyboard.current;
+            var lobby=BattleCities.Multiplayer.BattleSession.Instance?.Lobby;
+            if((lobby&&lobby.Visible)||IsReferralOpen||IsModalOpen||(IsPlayerProfileOpen&&profileScreen&&profileScreen.ReplayViewerOpen)||
+               (IsShopOpen&&shop&&shop.HasBlockingNotice)||(IsRankingOpen&&rankingScreen&&rankingScreen.IsPickerOpen)||
+               (IsOperationsOpen&&operations&&operations.IsLinkNoticeOpen)||(preBattle&&preBattle.IsOpen&&preBattle.BlocksMenuShortcuts))return;
+            var selectedObject=EventSystem.current.currentSelectedGameObject;
+            var textInput=selectedObject?selectedObject.GetComponent<TMPro.TMP_InputField>():null;
+            var legacyInput=selectedObject?selectedObject.GetComponent<InputField>():null;
+            bool typing=(textInput&&textInput.isFocused)||(legacyInput&&legacyInput.isFocused);
+            if((pad!=null&&pad.selectButton.wasPressedThisFrame)||(!typing&&keyboard!=null&&keyboard.minusKey.wasPressedThisFrame)){if(!IsSettingsOpen)OpenSettings();return;}
+            if((pad!=null&&pad.startButton.wasPressedThisFrame)||(!typing&&keyboard!=null&&keyboard.equalsKey.wasPressedThisFrame))
+            {
+                if(IsSettingsOpen)CloseSettings(true);
+                if(!(preBattle&&preBattle.IsOpen))
+                {
+                    if(competeButton && selectedObject==competeButton.gameObject)StartCompete();
+                    else if(soloButton && selectedObject==soloButton.gameObject)StartSolo();
+                    else StartBattle();
+                }
+                return;
+            }
+            if((pad!=null&&pad.buttonNorth.wasPressedThisFrame)||(!typing&&keyboard!=null&&keyboard.xKey.wasPressedThisFrame)){if(!IsPlayerProfileOpen)OpenOwnProfile();return;}
+            bool left=(pad!=null&&pad.leftShoulder.wasPressedThisFrame)||(!typing&&keyboard!=null&&keyboard.eKey.wasPressedThisFrame);
+            bool right=(pad!=null&&pad.rightShoulder.wasPressedThisFrame)||(!typing&&keyboard!=null&&keyboard.spaceKey.wasPressedThisFrame);
+            if(left==right)return;
+            if(IsSettingsOpen)CloseSettings(true);
+            int current=IsPlayerProfileOpen?profileNavigationIndex:IsOperationsOpen?(IsSocialsOpen?4:3):IsRankingOpen?2:IsShopOpen?1:0;
+            var selected=EventSystem.current.currentSelectedGameObject;
+            if(selected&&selected.transform.IsChildOf(mainFrame))psg1PageFocus[current]=selected;
+            int next=(current+(left?-1:1)+tabs.Length)%tabs.Length;
+            if(!tabs[next]||!tabs[next].interactable)return;
+            tabs[next].onClick.Invoke();
+            var prior=psg1PageFocus[next];
+            var selectable=prior?prior.GetComponent<Selectable>():null;
+            if(Psg1UiNavigation.Available(selectable)&&prior.transform.IsChildOf(mainFrame)){
+                EventSystem.current.SetSelectedGameObject(prior);Psg1UiNavigation.Reveal(selectable);
+            }
+        }
         public void Back()
         {
+            if(IsMatchmaking){CancelSearch();return;}
             // The lobby owns B while it is open, including its room-code keypad.
             if (BattleCities.Multiplayer.BattleSession.Instance && BattleCities.Multiplayer.BattleSession.Instance.Lobby.Visible) return;
+            if(IsReferralOpen){referrals.Close();return;}
             if(IsModalOpen)
             {
                 modal.gameObject.SetActive(false);
                 modalNavigationPage=-1;
                 RefreshNavigationState();
                 SetHeroVisible(!IsTvScreenOpen);
-                if(EventSystem.current)EventSystem.current.SetSelectedGameObject(previousSelection?previousSelection:startButton.gameObject);
+                if(EventSystem.current)EventSystem.current.SetSelectedGameObject(previousSelection?previousSelection:StartButton.gameObject);
             }
             else if(IsPlayerProfileOpen){EnsurePlayerProfile();if(profileScreen.ReplayViewerOpen)profileScreen.CloseReplayViewer();else ClosePlayerProfile();}
             else if(IsSettingsOpen)CloseSettings();
@@ -621,13 +730,16 @@ namespace BattleCities.UI
             else if(IsOperationsOpen){EnsureOperations();operations.Back();}
             else if(IsShopOpen){EnsureShop();shop.Back();}
             else if(preBattle && preBattle.IsOpen)preBattle.Back();
-            else if(EventSystem.current)EventSystem.current.SetSelectedGameObject(startButton.gameObject);
+            else if(EventSystem.current)EventSystem.current.SetSelectedGameObject(StartButton.gameObject);
         }
         private void LateUpdate()
         {
-            if (!Application.isPlaying || lastPlatform != MainMenuPlatform.Psg1 || !EventSystem.current) return;
+            if (!Application.isPlaying || ((lastPlatform != MainMenuPlatform.Psg1||ResponsiveWebLayout.IsBrowserSurface)&&!RuntimePlatformInfo.UsesControllerNavigation) || !EventSystem.current) return;
             var lobby = BattleCities.Multiplayer.BattleSession.Instance ? BattleCities.Multiplayer.BattleSession.Instance.Lobby : null;
-            if (lobby && lobby.Visible) return;
+            if (lobby && lobby.Visible) {psg1PreviousSelection=null;return;}
+            if(IsMatchmaking){matchmaking.KeepFocus();return;}
+            if(IsReferralOpen){referrals.KeepControllerFocus();return;}
+            RememberPsg1ReturnDirection();
             if (IsModalOpen) { Psg1UiNavigation.KeepFocus(modal, closeButton); return; }
             if (IsPlayerProfileOpen) { EnsurePlayerProfile();profileScreen.KeepControllerFocus();return; }
             if (IsSettingsOpen) { EnsureSettings();settingsScreen.KeepControllerFocus();return; }
@@ -636,13 +748,37 @@ namespace BattleCities.UI
             if (IsShopOpen) { EnsureShop();shop.KeepControllerFocus();return; }
             if (preBattle && preBattle.IsOpen) { preBattle.KeepControllerFocus(); return; }
             var online = lobby ? lobby.OpenButton : null;
-            Psg1UiNavigation.Rows(new Selectable[] { walletLoginButton, settingsButton, online },
-                new Selectable[] { startButton }, tabs);
+            if(lastPlatform==MainMenuPlatform.Psg1&&!ResponsiveWebLayout.IsBrowserSurface){
+                if(psg1MenuWithSettings==null||psg1MenuWithSettings.Length!=tabs.Length+1)psg1MenuWithSettings=new Selectable[tabs.Length+1];
+                Array.Copy(tabs,psg1MenuWithSettings,tabs.Length);psg1MenuWithSettings[tabs.Length]=ActiveSettingsButton;
+                Psg1UiNavigation.Rows(new Selectable[] { webAvatarButton, walletLoginButton, online },new Selectable[] { StartButton, competeButton },psg1MenuWithSettings);
+            }else Psg1UiNavigation.Rows(new Selectable[] { webAvatarButton, walletLoginButton, ActiveSettingsButton, fullscreenButton, online },
+                new Selectable[] { StartButton, competeButton }, tabs);
             var selected = EventSystem.current.currentSelectedGameObject;
             // ONLINE belongs to the persistent multiplayer canvas, outside this menu's hierarchy.
             if (online && selected == online.gameObject && Psg1UiNavigation.Available(online))
                 Psg1UiNavigation.KeepFocus(online.transform.parent, online);
-            else Psg1UiNavigation.KeepFocus(content, startButton);
+            else Psg1UiNavigation.KeepFocus(content, StartButton);
+        }
+        private void RememberPsg1ReturnDirection()
+        {
+            var current=EventSystem.current.currentSelectedGameObject;
+            var previous=psg1PreviousSelection;psg1PreviousSelection=current;
+            if(!RuntimePlatformInfo.IsPsg1||!IsTvScreenOpen||!current||!previous||current==previous||!inputModule||!inputModule.move||inputModule.move.action==null)return;
+            var from=previous.GetComponent<Selectable>();var to=current.GetComponent<Selectable>();
+            if(!Psg1UiNavigation.Available(from)||!Psg1UiNavigation.Available(to)||!from.transform.IsChildOf(mainFrame)||!to.transform.IsChildOf(mainFrame))return;
+            var direction=inputModule.move.action.ReadValue<Vector2>();if(direction.sqrMagnitude<.25f)return;
+            var source=from.navigation;var destination=to.navigation;
+            if(Mathf.Abs(direction.x)>Mathf.Abs(direction.y)){
+                if(direction.x>0&&source.selectOnRight==to)destination.selectOnLeft=from;
+                else if(direction.x<0&&source.selectOnLeft==to)destination.selectOnRight=from;
+                else return;
+            }else{
+                if(direction.y>0&&source.selectOnUp==to)destination.selectOnDown=from;
+                else if(direction.y<0&&source.selectOnDown==to)destination.selectOnUp=from;
+                else return;
+            }
+            to.navigation=destination;
         }
         private PreBattleScreen preBattle;
         private void EnsurePreBattle()
@@ -650,37 +786,48 @@ namespace BattleCities.UI
             if(!preBattle)preBattle=GetComponent<PreBattleScreen>();
             if(!preBattle)preBattle=gameObject.AddComponent<PreBattleScreen>();
             if(!preBattle.IsConfigured)
-                preBattle.Configure(mainFrame,theme,apiClient,LaunchPreparedBattle,startButton);
+                preBattle.Configure(mainFrame,theme,apiClient,LaunchPreparedBattle,StartButton);
         }
-        public void StartBattle()
+        // Notifications and launch automation can still request a specific mode.
+        public void StartBattle() => OpenBattle(BattleLaunchOptions.Mode,
+            BattleLaunchOptions.Mode == BattleMode.Offline ? StartButton : competeButton);
+
+        private void OpenBattle(BattleMode mode, Button returnTo)
         {
-            if(loading)return;
+            if (loading || IsModalOpen || (preBattle && preBattle.IsOpen)) return;
+            if (BattleLaunchOptions.Error != null) { ShowDialog("INVALID LAUNCH MODE", BattleLaunchOptions.Error); return; }
+            if (Application.isPlaying && !Application.CanStreamedLevelBeLoaded(gameplayScene))
+            {
+                ShowDialog("BATTLE UNAVAILABLE", "The gameplay scene is not included in this build.");
+                return;
+            }
+            var session = BattleSession.Instance;
+            if (mode != BattleMode.Offline && (!session || !session.Lobby || session.Busy || session.Online))
+            {
+                ShowDialog("BATTLE UNAVAILABLE", "Multiplayer is not ready. Please try again.");
+                return;
+            }
             CloseSettingsForNavigation();
             CloseOperationsForNavigation();
             CloseRankingForNavigation();
             if(IsShopOpen){EnsureShop();shop.Close(false);}
             EnsureApiClient();
             EnsurePreBattle();
-            preBattle.Open();
+            preBattle.OpenForMode(mode, returnTo ? returnTo : StartButton);
         }
+
         private async void LaunchPreparedBattle()
         {
-            if(loading)return;
-            if(BattleCities.Multiplayer.BattleLaunchOptions.Error!=null){ShowDialog("INVALID LAUNCH MODE",BattleCities.Multiplayer.BattleLaunchOptions.Error);return;}
-            if(!Application.CanStreamedLevelBeLoaded(gameplayScene)){ShowDialog("BATTLE UNAVAILABLE","The gameplay scene is not included in this build.");return;}
-            if(BattleCities.Multiplayer.BattleLaunchOptions.Mode==BattleCities.Core.BattleMode.Offline)
+            if (loading) return;
+            if (preBattle.SelectedMode == BattleMode.Offline)
             {
-                loading=true;startButton.interactable=false;
+                SetBattleLoading(true);
                 await SceneManager.LoadSceneAsync(gameplayScene);
                 return;
             }
-            var session=BattleCities.Multiplayer.BattleSession.Instance;
-            if(!session){ShowDialog("BATTLE UNAVAILABLE","The multiplayer session has not initialized.");return;}
-            session.SelectedMode=BattleCities.Multiplayer.BattleLaunchOptions.Mode;
-            loading=true; startButton.interactable=false;
-            session.Lobby.Show();
-            await session.QuickMatch();
-            if(this){loading=false;startButton.interactable=true;}
+            var session = BattleSession.Instance;
+            if (!session || !session.Lobby) { ShowDialog("BATTLE UNAVAILABLE", "The multiplayer session has not initialized."); return; }
+            FindPlayers();
         }
         public void PlayTab()
         {
@@ -688,14 +835,15 @@ namespace BattleCities.UI
             CloseOperationsForNavigation();
             CloseRankingForNavigation();
             if(IsShopOpen){EnsureShop();shop.Close(false);}
-            if(EventSystem.current)EventSystem.current.SetSelectedGameObject(startButton.gameObject);
+            if(preBattle&&preBattle.IsOpen)preBattle.Close(false);
+            if(EventSystem.current)EventSystem.current.SetSelectedGameObject(StartButton.gameObject);
         }
         public void OpenQuarters() { OpenOperations(false); }
         public void OpenSocials() { OpenOperations(true); }
         private void OpenDestination(string scene,string title,int navigationPage)
         {
             if(!string.IsNullOrWhiteSpace(scene)&&Application.CanStreamedLevelBeLoaded(scene)){SceneManager.LoadSceneAsync(scene);return;}
-            ShowDialog(title,"This page has not been converted to Unity yet.\n\nYour main menu is ready. Select START to enter a battle.",navigationPage);
+            ShowDialog(title,"This page has not been converted to Unity yet.\n\nYour main menu is ready. Choose SOLO or COMPETE to enter a battle.",navigationPage);
         }
         public void ConnectWallet()
         {
@@ -737,6 +885,7 @@ namespace BattleCities.UI
             apiClient.RankingsLoaded+=OnApiRankingsLoaded;
             apiClient.RoundLoaded+=OnApiRoundLoaded;
             apiClient.StatusChanged+=OnApiStatusChanged;
+            EnsureReferrals();
             if(playerLabel)
             {
                 var walletTarget=playerLabel.transform.parent.gameObject;
@@ -747,6 +896,7 @@ namespace BattleCities.UI
                 walletLoginButton.onClick.RemoveListener(OpenOwnProfile);
                 walletLoginButton.onClick.AddListener(OpenOwnProfile);
             }
+            if (apiClient.LastPlayer != null) OnApiPlayerLoaded(apiClient.LastPlayer);
             if (apiClient.LastRankings != null) OnApiRankingsLoaded(apiClient.LastRankings);
             if (apiClient.LastRound != null) OnApiRoundLoaded(apiClient.LastRound);
             apiClient.RefreshNow();
@@ -767,13 +917,14 @@ namespace BattleCities.UI
         private void OnBattleResultsChanged()
         {
             if(!this||!apiClient||!Application.isPlaying)return;
-            apiClient.RefreshNow();
+            apiClient.RefreshAfterBattle();
             var ranking=GetComponent<RankingScreen>();if(ranking&&ranking.IsOpen)ranking.RefreshData();
         }
 
         private void OnApiPlayerLoaded(MainMenuApiClient.PlayerSnapshot player)
         {
             if(player==null)return;
+            if(Application.isPlaying){EnsureReferrals();if(referrals)referrals.CheckPlayer(player);}
             if(Application.isPlaying)BattleReplayService.Instance.RetryPending();
             var lastScore=BattleScoreCache.Last(apiClient.BaseUrl,player.id);
             var highScore=player.highscorePrimary;
@@ -845,56 +996,13 @@ namespace BattleCities.UI
                 leaderboardDetail.text = snapshot == null ? "Waiting for live player standings." : "Play a ranked match to join this cycle.";
             }
             rows = hasRows ? new string[ranked.Length] : Array.Empty<string>();
-            if (hasRows && scoresPanel) EnsureRankingCells(ranked.Length);
-            for (var index = 0; index < rankingCells.Count; index++)
+            for (var index = 0; index < rows.Length; index++)
             {
-                var visible = hasRows && index < ranked.Length;
-                foreach (var cell in rankingCells[index]) cell.gameObject.SetActive(visible);
-                if (!visible) continue;
                 var row = ranked[index];
-                rankingCells[index][0].text = row.rank.ToString();
-                rankingCells[index][1].text = string.IsNullOrWhiteSpace(row.displayName) ? "UNKNOWN" : row.displayName;
-                rankingCells[index][2].text = row.totalPoints.ToString("N0", CultureInfo.InvariantCulture);
-                rankingCells[index][3].text = row.matches.ToString("N0", CultureInfo.InvariantCulture);
                 rows[index] = string.Format(CultureInfo.InvariantCulture, "{0}. {1}  •  {2:N0} points  •  {3:N0} matches",
-                    row.rank, rankingCells[index][1].text, row.totalPoints, row.matches);
+                    row.rank, row.displayName, row.totalPoints, row.matches);
             }
-        }
-
-        private void EnsureRankingCells(int count)
-        {
-            while (rankingCells.Count < count)
-            {
-                var index = rankingCells.Count;
-                var cells = new Text[4];
-                var names = new[] { "Rank", "Player", "Score", "Matches" };
-                var left = new[] { .025f, .15f, .53f, .77f };
-                var widths = new[] { .10f, .36f, .22f, .21f };
-                for (var column = 0; column < cells.Length; column++)
-                {
-                    var child = new GameObject("Live " + (index + 1) + " " + names[column], typeof(RectTransform), typeof(Text));
-                    child.transform.SetParent(scoresPanel, false);
-                    var rect = (RectTransform)child.transform;
-                    var top = .025f + index * .069f;
-                    rect.anchorMin = new Vector2(left[column], 1 - top - .064f);
-                    rect.anchorMax = new Vector2(left[column] + widths[column], 1 - top);
-                    rect.offsetMin = rect.offsetMax = Vector2.zero;
-                    var cell = child.GetComponent<Text>();
-                    cell.font = theme && theme.BodyFont ? theme.BodyFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                    cell.fontSize = 20;
-                    cell.resizeTextForBestFit = true;
-                    cell.resizeTextMinSize = 13;
-                    cell.resizeTextMaxSize = 20;
-                    cell.color = new Color(.04f, .14f, .20f);
-                    cell.alignment = column == 1 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
-                    cell.horizontalOverflow = HorizontalWrapMode.Wrap;
-                    cell.verticalOverflow = VerticalWrapMode.Truncate;
-                    cell.supportRichText = false;
-                    cell.raycastTarget = false;
-                    cells[column] = cell;
-                }
-                rankingCells.Add(cells);
-            }
+            RenderHomeRankCards(snapshot);
         }
 
         private void OnApiRoundLoaded(MainMenuApiClient.RoundSnapshot snapshot)
@@ -908,14 +1016,15 @@ namespace BattleCities.UI
             {
                 var count = snapshot?.rows?.Length ?? 0;
                 rankingFooterSubtitle.text = snapshot == null ? "Round status unavailable" :
-                    string.Format(CultureInfo.InvariantCulture, "{0} SCORES  •  PAYOUTS {1}",
-                        count, snapshot.payoutsEnabled ? "ACTIVE" : "PAUSED");
+                    string.Format(CultureInfo.InvariantCulture, "{0}  •  PAYOUTS {1}",
+                        count==10?"TOP 10":count.ToString(CultureInfo.InvariantCulture)+(count==1?" SCORE":" SCORES"), snapshot.payoutsEnabled ? "ACTIVE" : "PAUSED");
             }
             UpdateRoundCountdown();
         }
 
         private void UpdateRoundCountdown()
         {
+            UpdateRoundProgress();
             if (!roundLabel) return;
             if (!hasRoundEnd)
             {

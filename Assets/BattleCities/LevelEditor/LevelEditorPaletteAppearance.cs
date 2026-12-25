@@ -75,6 +75,7 @@ namespace BattleCities.LevelEditor
                 EditorUtility.SetDirty(visual);
             }
             terrain.SetSiblingIndex(1); placement.SetSiblingIndex(3);
+            ApplyFoundry(doc,regenerateThumbnails);
             foreach (var visual in canvas.GetComponentsInChildren<LevelEditorButton>(true))
                 if (string.IsNullOrEmpty(visual.BrushKey)) ConfigureFlat(visual, false);
             var scroll = content.GetComponentInParent<UnityEngine.UI.ScrollRect>();
@@ -86,6 +87,59 @@ namespace BattleCities.LevelEditor
             EditorUtility.SetDirty(doc); EditorSceneManager.MarkSceneDirty(doc.gameObject.scene); AssetDatabase.SaveAssets();
             if (before != doc.ToJson()) throw new InvalidOperationException("Palette update altered the map document.");
         }
+        public static void ApplyFoundry(LevelEditorDocument doc, bool regenerate=false)
+        {
+            var canvas=doc.gameObject.scene.GetRootGameObjects().First(g=>g.name=="EditorCanvas");
+            var content=(RectTransform)canvas.transform.Find("Workspace/ElementPalette/ScrollView/Viewport/Content");
+            var original=content.GetComponentsInChildren<LevelEditorButton>(true).First(b=>b.BrushKey=="Terrain:steel");
+            var tool=canvas.GetComponentsInChildren<LevelEditorButton>(true).First(b=>b.ToolKey=="Select");
+            MakeHeading(content,"FoundryHeading","COPPER FOUNDRY");
+            var toggle=content.Find("FoundryDeck")?.GetComponent<LevelEditorButton>();
+            if (!toggle)
+            {
+                toggle=UnityEngine.Object.Instantiate(tool,content,false);
+                toggle.name="FoundryDeck";
+                Undo.RegisterCreatedObjectUndo(toggle.gameObject,"Add Foundry deck toggle");
+                toggle.ToolKey="FoundryDeck";
+                var size=toggle.GetComponent<UnityEngine.UI.LayoutElement>();
+                if (!size) size=toggle.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+                size.preferredHeight=40;
+                var button=toggle.GetComponent<UnityEngine.UI.Button>();
+                button.onClick=new UnityEngine.UI.Button.ButtonClickedEvent();
+                UnityEventTools.AddPersistentListener(button.onClick,doc.ToggleFoundryDeck);
+                ConfigureFlat(toggle,false);
+            }
+            toggle.transform.SetAsLastSibling();
+            var grid=MakeGrid(content,"FoundryItems",3);
+            grid.GetComponent<UnityEngine.UI.LayoutElement>().preferredHeight += 4;
+            foreach (var key in FoundryBrushes.Keys)
+            {
+                var card=grid.Find(key)?.GetComponent<LevelEditorButton>();
+                if (!card)
+                {
+                    card=UnityEngine.Object.Instantiate(original,grid,false);
+                    card.name=key;
+                    Undo.RegisterCreatedObjectUndo(card.gameObject,"Add Foundry brush");
+                    card.BrushKey="Foundry:"+key;
+                    var button=card.GetComponent<UnityEngine.UI.Button>();
+                    button.onClick=new UnityEngine.UI.Button.ButtonClickedEvent();
+                    UnityEventTools.AddStringPersistentListener(button.onClick,doc.ChooseBrush,card.BrushKey);
+                }
+                card.Caption.text=FoundryBrushes.Label(key);
+                var image=card.transform.Find("Element").GetComponent<UnityEngine.UI.Image>();
+                // Preserve-aspect uses the rect pivot. A square rect keeps
+                // model previews centred even with the saved top-left pivot.
+                Place(image.rectTransform,22,1,66,66);
+                Place(card.Caption.rectTransform,2,67,106,24);
+                image.sprite=Thumbnail(doc,key,regenerate);
+                card.Refresh();
+            }
+            foreach(var t in grid.GetComponentsInChildren<Transform>(true)) t.gameObject.layer=5;
+            content.Find("FoundryHeading").gameObject.layer=5;
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            EditorSceneManager.MarkSceneDirty(doc.gameObject.scene);
+        }
+
         static void ConfigureFlat(LevelEditorButton visual, bool thumbnail)
         {
             Undo.RecordObject(visual,"Style editor control"); Undo.RecordObject(visual.Background,"Style editor control");
@@ -131,20 +185,21 @@ namespace BattleCities.LevelEditor
             try
             {
                 GameObject model = key=="brick"?doc.BrickModel:key=="steel"?doc.SteelModel:key=="jungle"?doc.BushModel:key=="base"?doc.EagleModel:key=="player"||key=="enemy"?doc.TankModel:null;
-                if (LevelEditorCatalog.IsTree(key) || LevelEditorCatalog.IsBuilding(key)) model = Resources.Load<EnvironmentPalette>("EnvironmentPalette")?.Prefabs.FirstOrDefault(p => p && p.Key == key)?.gameObject;
+                if (LevelEditorCatalog.IsTree(key) || LevelEditorCatalog.IsBuilding(key)) model = RemoteGameArt.Load<EnvironmentPalette>("EnvironmentPalette")?.Prefabs.FirstOrDefault(p => p && p.Key == key)?.gameObject;
                 GameObject root;
-                if(model)
+                if (FoundryBrushes.Label(key)!=null) root=FoundryDraftView.Thumbnail(key);
+                else if(model)
                 {
                     root=UnityEngine.Object.Instantiate(model);root.transform.position=Vector3.zero;root.transform.rotation=Quaternion.Euler(0,180,0);
                     foreach(var renderer in root.GetComponentsInChildren<Renderer>(true))
                     {
                         renderer.sharedMaterials=renderer.sharedMaterials.Select(source=>
                         {
-                            var runtime=Resources.Load<Material>("RuntimeShaders/Terrain/"+source.name);
+                            var runtime=RemoteGameArt.Load<Material>("RuntimeShaders/Terrain/"+source.name);
                             var mat=runtime?new Material(runtime):source.shader.name.Contains("glTF")?ConvertMaterial(source):new Material(source);
                             owned.Add(mat);
-                            if((key=="player"||key=="enemy")&&(source.name=="PrimaryPaint"||source.name=="SecondaryArmor"))
-                            {var tint=key=="player"?new Color(.93f,.66f,.09f):new Color(.65f,.19f,.12f);if(source.name=="SecondaryArmor")tint*=.68f;tint.a=1;mat.color=tint;}
+                            if((key=="player"||key=="enemy")&&BattleTankAppearance.TrySurface(new TankState{Player=key=="player"},BattleTankAppearance.Part(renderer),source.name,out var tint,out _))
+                                mat.color=tint;
                             return mat;
                         }).ToArray();
                     }
@@ -152,7 +207,7 @@ namespace BattleCities.LevelEditor
                 else
                 {
                     root=new GameObject(key);var mesh=SurfaceMesh();owned.Add(mesh);root.AddComponent<MeshFilter>().sharedMesh=mesh;
-                    var water=Resources.Load<BattleVisualAssets>("BattleVisualAssets").WaterMaterial;
+                    var water=RemoteGameArt.Load<BattleVisualAssets>("BattleVisualAssets").WaterMaterial;
                     var material=key=="water"?new Material(water):new Material(Resources.Load<Shader>("BattleTerrainSurfaces"));owned.Add(material);
                     if(key=="ice"){material.SetFloat("_Kind",3);material.SetTexture("_RippleMap",water.GetTexture("_RippleMap"));}
                     root.AddComponent<MeshRenderer>().sharedMaterial=material;

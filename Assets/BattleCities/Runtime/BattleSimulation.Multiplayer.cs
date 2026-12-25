@@ -20,7 +20,11 @@ namespace BattleCities.Core
     {
         public bool Connected;
         public int Lives = 3;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)] public int TankTier;
         public float Respawn, SecondaryCooldown;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)] public float InventoryFreeze, InventoryZoom;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)] public float InventoryDefence;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling=Newtonsoft.Json.NullValueHandling.Ignore)] public List<int> InventoryDefenceWalls, InventoryDefenceBricks;
         public SecondaryAttack Secondary = SecondaryAttack.Mine;
     }
 
@@ -42,13 +46,17 @@ namespace BattleCities.Core
         private IReadOnlyDictionary<int,Command> onlineCommands;
         private readonly Point[] onlineSpawns = new Point[MaxPlayers];
 
-        public void ConfigureMultiplayer(BattleMode mode)
+        // Only local team practice and archived 2v2 recordings opt into support waves.
+        private bool rosterOnly2v2;
+
+        public void ConfigureMultiplayer(BattleMode mode, bool teamReinforcements = false)
         {
             if(mode == BattleMode.Offline)throw new ArgumentException("Online mode required.");
             Mode=mode;MatchStarted=false;WinnerSlot=-1;
+            rosterOnly2v2=mode==BattleMode.TeamBattle && !teamReinforcements;
             for(int i=0;i<MaxPlayers;i++)ResultStats[i]=new BattleResultStats();
             Tanks.Clear();Shots.Clear();Mines.Clear();Drones.Clear();Turrets.Clear();LandDrones.Clear();
-            foreach(var p in Participants){p.Connected=false;p.Lives=3;p.Respawn=0;p.SecondaryCooldown=0;}
+            foreach(var p in Participants){p.Connected=false;p.Lives=3;p.Respawn=0;p.SecondaryCooldown=0;p.TankTier=0;p.InventoryFreeze=p.InventoryZoom=p.InventoryDefence=0;p.InventoryDefenceWalls=p.InventoryDefenceBricks=null;}
             if(mode==BattleMode.Versus){wave=Array.Empty<EnemySpec>();BaseAlive=false;BaseBounds=new Box(-1024,-1024,64,64);}
             // Search clear, non-overlapping spawns near opposite corners for PvP,
             // and near the original player spawn for co-op. Never remove cover.
@@ -85,14 +93,14 @@ namespace BattleCities.Core
                 Mines.RemoveAll(m=>m.OwnerSlot==slot);Drones.RemoveAll(d=>d.OwnerSlot==slot);
                 Turrets.RemoveAll(t=>t.OwnerSlot==slot);LandDrones.RemoveAll(d=>d.OwnerSlot==slot);
             }
-            else {p.Lives=3;p.Respawn=0;TrySpawnParticipant(slot);}
+            else {p.Lives=3;p.Respawn=0;RestoreCampaignLives(slot);if(p.Lives>0)TrySpawnParticipant(slot);}
         }
 
         public void BeginMatch()
         {
             if(Participants.Count(p=>p.Connected)<(Mode==BattleMode.Versus?2:BattleModeRules.PlayerLimit(Mode)))throw new InvalidOperationException("At least two players are required.");
             ReplayLifecycle?.Invoke(new ReplayEvent {kind="begin"});
-            MatchStarted=true;intro=2;
+            MatchStarted=true;intro=StartControlVersion==0?2:0;
         }
 
         public void StepMultiplayer(IReadOnlyDictionary<int,Command> commands)
@@ -105,14 +113,18 @@ namespace BattleCities.Core
         private bool TrySpawnParticipant(int slot)
         {
             var origin=onlineSpawns[slot];
-            var tank=new TankState{Id=nextId+1,Slot=slot,Player=true,Health=5,Shield=3.5f,Direction=IsTeamBattle&&TeamForSlot(slot)==1?Facing.Down:Facing.Up,Aim=IsTeamBattle&&TeamForSlot(slot)==1?Facing.Down:Facing.Up};
-            for(int radius=0;radius<=160;radius+=16)
+            var tank=NewTank(Participants[slot].TankTier,true);tank.Id=nextId+1;tank.Slot=slot;tank.Shield=SpawnShieldSeconds;
+            tank.Direction=tank.Aim=IsTeamBattle&&TeamForSlot(slot)==1?Facing.Down:Facing.Up;
+            // In 2v2, keep the assigned home pad. UpdateParticipants retries a blocked
+            // respawn on the next tick without using another life or moving the tank inland.
+            int searchRadius=rosterOnly2v2?0:160;
+            for(int radius=0;radius<=searchRadius;radius+=16)
             for(int y=-radius;y<=radius;y+=16)for(int x=-radius;x<=radius;x+=16)
             {
                 if(Math.Max(Math.Abs(x),Math.Abs(y))!=radius)continue;
                 float px=origin.x+x,py=origin.y+y;
                 if(!Free(TankState.MovementBox(px,py),tank))continue;
-                tank.X=px;tank.Y=py;nextId++;Tanks.Add(tank);return true;
+                tank.X=px;tank.Y=py;nextId++;RestoreCampaignTank(tank);Tanks.Add(tank);return true;
             }
             return false;
         }
@@ -123,6 +135,7 @@ namespace BattleCities.Core
             {
                 var participant=Participants[slot];if(!participant.Connected)continue;
                 actingSlot=slot;participant.SecondaryCooldown=Math.Max(0,participant.SecondaryCooldown-dt);
+                participant.InventoryFreeze=Math.Max(0,participant.InventoryFreeze-dt);participant.InventoryZoom=Math.Max(0,participant.InventoryZoom-dt);
                 var p=Player;
                 if(p==null)
                 {

@@ -34,7 +34,7 @@ namespace BattleCities.Multiplayer
                 if(previous)Destroy(previous.gameObject);Match=null;
                 if(leaving)return;
                 var runner=NewRecoveryRunner();
-                var settings=PhotonAppSettings.Global.AppSettings.GetCopy();settings.AppIdFusion=AppId;settings.AppVersion=PhotonVersion;settings.FixedRegion=Region;
+                var settings=PhotonAppSettings.Global.AppSettings.GetCopy();settings.AppIdFusion=AppId;settings.AppVersion=RoomVersion;settings.FixedRegion=Region;
                 var result=await runner.StartGame(new StartGameArgs {GameMode=token.GameMode,HostMigrationToken=token,
                     HostMigrationResume=ResumeObjects,ConnectionToken=connectionToken,CustomPhotonAppSettings=settings});
                 if(!result.Ok)throw new InvalidOperationException(result.ShutdownReason.ToString());
@@ -61,7 +61,7 @@ namespace BattleCities.Multiplayer
                 for(int attempt=0;attempt<3&&!leaving;attempt++)
                 {
                     var runner=NewRecoveryRunner();
-                    var settings=PhotonAppSettings.Global.AppSettings.GetCopy();settings.AppIdFusion=AppId;settings.AppVersion=PhotonVersion;settings.FixedRegion=Region;
+                    var settings=PhotonAppSettings.Global.AppSettings.GetCopy();settings.AppIdFusion=AppId;settings.AppVersion=RoomVersion;settings.FixedRegion=Region;
                     var result=await runner.StartGame(new StartGameArgs {GameMode=GameMode.Client,SessionName=room,
                         ConnectionToken=connectionToken,CustomPhotonAppSettings=settings,EnableClientSessionCreation=false});
                     if(result.Ok){Status="Reconnected.";return;}

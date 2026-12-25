@@ -10,7 +10,7 @@ namespace BattleCities.UI
 {
     /// <summary>
     /// Main-menu adapter for the Battle Cities HTTP API.
-    /// Supports wallet sessions and guest play. Google authentication is intentionally excluded.
+    /// Supports verified wallet sessions and guest play, including Phantom-managed sign-in.
     /// </summary>
     public sealed partial class MainMenuApiClient : MonoBehaviour
     {
@@ -18,6 +18,7 @@ namespace BattleCities.UI
         public const string TestApiBaseUrl = "https://test.battlecities.com";
         public static string DefaultApiBaseUrl => IsTestNetwork ? TestApiBaseUrl : LiveApiBaseUrl;
         public static string WalletNetwork => IsTestNetwork ? "devnet" : "mainnet-beta";
+        public static string WalletChain => IsTestNetwork ? "solana:devnet" : "solana:mainnet";
 
         public static bool IsTestNetwork
         {
@@ -25,11 +26,21 @@ namespace BattleCities.UI
             {
 #if UNITY_WEBGL && !UNITY_EDITOR
                 return IsTestWebUrl(Application.absoluteURL);
+#elif UNITY_EDITOR
+                // Keep an explicit Foundry QA session on the same test API and
+                // Photon namespace as its test-site peers. Cleared on exiting Play.
+                return Application.isPlaying && UnityEditor.SessionState.GetString(CopperFoundryAssets.EditorLaunchKey,"") != "";
+#elif UNITY_ANDROID && BATTLECITIES_ANDROID_DEVNET && !UNITY_EDITOR
+                return true;
 #else
                 return false;
 #endif
             }
         }
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
+        static void LogNativeProfile() => Debug.Log("[BattleCitiesNetwork] api=" + DefaultApiBaseUrl + " chain=" + WalletChain + " mockWalletMode=" + SeekerGameWallet.AllowMockWalletCompatibility);
+#endif
 
         // Parse the actual launch URL: query strings, lookalike domains and
         // subdomains must never opt a live deployment into Devnet.
@@ -37,7 +48,25 @@ namespace BattleCities.UI
         {
             return Uri.TryCreate(absoluteUrl, UriKind.Absolute, out var uri)
                 && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-                && string.Equals(uri.Host, "test.battlecities.com", StringComparison.OrdinalIgnoreCase);
+                && (string.Equals(uri.Host, "test.battlecities.com", StringComparison.OrdinalIgnoreCase) || IsMagicWebUrl(absoluteUrl)
+                    || (string.IsNullOrEmpty(uri.UserInfo)
+                        && (string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)
+                            || uri.Host == "127.0.0.1" || uri.Host == "[::1]")));
+        }
+
+        public static bool IsMagicWebUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo)
+            && string.Equals(uri.Host, "magic.battlecities.com", StringComparison.OrdinalIgnoreCase);
+        public static bool IsMagicBlock
+        {
+            get
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return IsMagicWebUrl(Application.absoluteURL);
+#else
+                return false;
+#endif
+            }
         }
 
         [Serializable]
@@ -58,6 +87,7 @@ namespace BattleCities.UI
         {
             public string playerId, displayName;
             public int rank, totalPoints, matches;
+            public bool matchesKnown=true,pointsKnown=true,restricted,guest;
         }
 
         public sealed class RankingsSnapshot
@@ -106,13 +136,14 @@ namespace BattleCities.UI
         private Coroutine refreshRoutine;
         private Coroutine menuDataRoutine;
         private bool requestInFlight;
+        private bool standingsRefreshQueued;
         private bool guestLoginAttempted;
 
         private void Awake()
         {
 #if !UNITY_EDITOR
             // The launch host is authoritative, including after scene changes.
-            // Native players always use the live API.
+            // Native players use the API compiled into their mainnet/devnet profile.
             baseUrl = DefaultApiBaseUrl;
 #endif
         }
@@ -135,6 +166,11 @@ namespace BattleCities.UI
             requestInFlight = false;
             browserResponses.Clear();
             IsSigningOut = false;
+            IsRestoringSession = false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            browserWalletRestoreId = null;
+            browserWalletRestoreResult = null;
+#endif
         }
 
         public void ConfigureAutomaticRefresh(bool value) { automaticRefresh = value; }
@@ -172,13 +208,19 @@ namespace BattleCities.UI
         }
         public void RefreshNow()
         {
-            if (isActiveAndEnabled && !requestInFlight && !IsWalletLoginPending)
+            if (isActiveAndEnabled && !requestInFlight && !IsWalletLoginPending && !IsRestoringSession)
                 menuDataRoutine = StartMenuRefresh(RefreshMenuData());
+        }
+
+        public void RefreshAfterBattle()
+        {
+            if (requestInFlight) standingsRefreshQueued = true;
+            else RefreshNow();
         }
 
         public void ConnectWallet()
         {
-            if (!isActiveAndEnabled || IsWalletLoginPending) return;
+            if (!isActiveAndEnabled || IsWalletLoginPending || IsRestoringSession || IsSigningOut) return;
             if (menuDataRoutine != null) { StopCoroutine(menuDataRoutine); menuDataRoutine = null; }
             requestInFlight = false;
             walletAttemptId = Guid.NewGuid().ToString("N");
@@ -191,9 +233,9 @@ namespace BattleCities.UI
 #elif UNITY_ANDROID && !UNITY_EDITOR
             NotifyStatus("CONNECTING WALLET", RuntimePlatformInfo.IsPsg1
                 ? "Approve sign-in in Jupiter Wallet, then return to Battle Cities."
-                : "Choose your Seeker wallet and approve the sign-in message.");
+                : "Approve the sign-in message in your wallet, then return to Battle Cities.");
             if (!mobileWallet) mobileWallet = gameObject.AddComponent<MobileWalletLogin>();
-            mobileWallet.Connect(baseUrl.TrimEnd('/'), RuntimePlatformInfo.IsPsg1, walletAttemptId, OnWalletLoginResult);
+            mobileWallet.Connect(baseUrl.TrimEnd('/'), walletAttemptId, OnWalletLoginResult);
 #else
             CancelWalletLogin(false);
             NotifyStatus("WALLET LOGIN UNAVAILABLE", "Wallet sign-in runs in the web build or on an Android device. Guest play is available in the Editor.");
@@ -206,13 +248,46 @@ namespace BattleCities.UI
             }
         }
 
+        public void ConnectCherry()
+        {
+            if (!isActiveAndEnabled || IsWalletLoginPending || IsRestoringSession || IsSigningOut || !BattleCitiesWalletBridge.IsInsideCherry()) return;
+            walletAttemptId = Guid.NewGuid().ToString("N");
+            walletDeadline = Time.realtimeSinceStartupAsDouble + 30;
+            NotifyStatus("SIGNING IN", "Connecting your Cherry account...");
+            BattleCitiesWalletBridge.StartCherry(gameObject.name, nameof(OnWalletLoginResult), walletAttemptId);
+        }
+
         public void ContinueAsGuest()
         {
             if (!isActiveAndEnabled) return;
             CancelWalletLogin(false);
             BeginGuestLogin();
             PlayerPrefs.SetString("battlecities.loginMode", "guest");
+            if (IsMagicBlock) StartCoroutine(AuthenticateMagicGuest());
+            else UseLocalGuest();
+        }
+
+        private IEnumerator AuthenticateMagicGuest()
+        {
+            NotifyStatus("CONNECTING", "Preparing your game session...");
+            bool ready = false;
+            yield return PrepareMagicAuthentication(value => ready = value);
+            if (!ready)
+            {
+                NotifyStatus("LOGIN UNAVAILABLE", "Could not prepare your game session. Please try again.");
+                yield break;
+            }
             UseLocalGuest();
+        }
+
+        // The endpoint preserves an existing authenticated session, including a wallet cookie.
+        // Only the Magic login flow calls this; ordinary guests remain entirely local.
+        public IEnumerator PrepareMagicAuthentication(Action<bool> completed)
+        {
+            long status = 0; JObject reply = null;
+            yield return Request("POST", "/api/session", new JObject { { "provider", "guest" } },
+                (code, body, error) => { status = code; reply = body; });
+            completed((status == 200 || status == 201) && (bool?)reply?["authenticated"] == true);
         }
 
         private static void BeginGuestLogin()
@@ -231,9 +306,10 @@ namespace BattleCities.UI
             currentGuestName = null;
             sessionCookie = null;
             sessionCookieOrigin = null;
+            purchaseWallet = null;
         }
 
-        public void OnWalletLoginResult(string json)
+        public async void OnWalletLoginResult(string json)
         {
             if (!isActiveAndEnabled || !IsWalletLoginPending) return;
             try
@@ -254,6 +330,13 @@ namespace BattleCities.UI
                 CaptureSessionCookie((string)body["sessionCookie"]);
                 if (string.IsNullOrEmpty(sessionCookie) || sessionCookieOrigin != ApiOrigin)
                     throw new InvalidOperationException("The server did not return a wallet session.");
+                string attempt = walletAttemptId;
+                var saved = new SavedWalletSession { origin = ApiOrigin, cookie = sessionCookie, wallet = player.walletAddress,
+                    expiresAt = (long?)body["sessionExpiresAt"] ?? 0 };
+                if (!saved.IsValid(ApiOrigin)) throw new InvalidOperationException("The server returned an invalid session lifetime.");
+                bool stored = await WalletSessionStorage.Save(saved);
+                if (!this || !isActiveAndEnabled || walletAttemptId != attempt) return;
+                if (!stored) Debug.LogWarning("Wallet session could not be saved on this device. Sign-in will be required next launch.");
 #endif
                 CancelWalletLogin(false);
                 PlayerPrefs.SetString("battlecities.loginMode", "wallet");
@@ -261,6 +344,7 @@ namespace BattleCities.UI
                 IsAuthenticated = true;
                 IsWalletAuthenticated = true;
                 IsLocalGuest = false;
+                purchaseWallet = player.walletAddress;
                 NotifyStatus("WALLET CONNECTED", ShortWallet(player.walletAddress));
                 PublishPlayer(player);
                 if (automaticRefresh) RefreshNow();
@@ -284,12 +368,26 @@ namespace BattleCities.UI
         private IEnumerator RefreshMenuData()
         {
             requestInFlight = true;
+            try
+            {
+                yield return LoadMenuPlayer();
+                // Verification can land while an older board response is in flight.
+                // Coalesce those notifications without repeating login or player requests.
+                do
+                {
+                    standingsRefreshQueued = false;
+                    yield return LoadRound();
+                    yield return LoadRankings();
+                } while (standingsRefreshQueued);
+            }
+            finally { requestInFlight = false; }
+        }
+
+        private IEnumerator LoadMenuPlayer()
+        {
             if (loginAsGuestWhenAnonymous && PlayerPrefs.GetString("battlecities.loginMode") == "guest")
             {
                 yield return CreateGuestSession();
-                yield return LoadRound();
-                yield return LoadRankings();
-                requestInFlight = false;
                 yield break;
             }
             NotifyStatus("CONNECTING", "Loading live Battle Cities data.");
@@ -302,10 +400,10 @@ namespace BattleCities.UI
                 sessionError = error;
             });
 
-            if (session != null && (bool?)session["authenticated"] == true && (string)session["provider"] == "wallet")
+            if (session != null && (bool?)session["authenticated"] == true && ((string)session["provider"] == "wallet" || (string)session["provider"] == "cherry"))
             {
                 IsAuthenticated = true;
-                IsWalletAuthenticated = string.Equals((string)session["provider"], "wallet", StringComparison.OrdinalIgnoreCase);
+                IsWalletAuthenticated = true;
                 IsLocalGuest = false;
                 yield return LoadPlayer();
             }
@@ -323,10 +421,6 @@ namespace BattleCities.UI
                 IsWalletAuthenticated = false;
                 NotifyStatus("WALLET SESSION EXPIRED", "Please connect your wallet again.");
             }
-
-            yield return LoadRound();
-            yield return LoadRankings();
-            requestInFlight = false;
         }
 
         private IEnumerator CreateGuestSession()
@@ -392,7 +486,7 @@ namespace BattleCities.UI
                 endsAt = endsAt,
                 intervalMinutes = Math.Max(1, (int?)body["rewardIntervalMinutes"] ?? 30),
                 rows = roundRows,
-                currentPlayer = ParseRankingRow(body["currentPlayer"] as JObject)
+                currentPlayer = RankingPageData.ResolveCurrentPlayer(roundRows,ParseRankingRow(body["currentPlayer"] as JObject))
             };
             RoundLoaded?.Invoke(LastRound);
         }
@@ -429,7 +523,7 @@ namespace BattleCities.UI
             {
                 seasonName = (string)season?["name"] ?? "CURRENT SEASON",
                 rows = rows,
-                me = ParseRankingRow(body["me"] as JObject)
+                me = RankingPageData.ResolveCurrentPlayer(rows,ParseRankingRow(body["me"] as JObject))
             };
             RankingsLoaded?.Invoke(LastRankings);
             LeaderboardLoaded?.Invoke(formatted);
@@ -462,6 +556,7 @@ namespace BattleCities.UI
             {
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.timeout = Mathf.Max(1, requestTimeoutSeconds);
+                request.redirectLimit = 0;
                 request.SetRequestHeader("Accept", "application/json");
                 request.SetRequestHeader("Cache-Control", "no-store");
                 if (payload != null)
@@ -527,7 +622,10 @@ namespace BattleCities.UI
                 displayName = (string)source["displayName"] ?? "PLAYER",
                 rank = Math.Max(0, (int?)source["rank"] ?? fallbackRank),
                 totalPoints = Math.Max(0, (int?)source["totalPoints"] ?? 0),
-                matches = Math.Max(0, (int?)source["matches"] ?? 0)
+                matches = Math.Max(0, (int?)source["matches"] ?? 0),
+                matchesKnown=source["matches"]!=null&&source["matches"].Type!=JTokenType.Null,
+                pointsKnown=source["totalPoints"]!=null&&source["totalPoints"].Type!=JTokenType.Null,
+                restricted=(bool?)source["restricted"]==true,guest=(bool?)source["guest"]==true
             };
         }
 
@@ -575,7 +673,19 @@ namespace BattleCities.UI
         [System.Runtime.InteropServices.DllImport("__Internal")]
         private static extern void BattleCitiesConnectWallet(string gameObjectName, string callbackMethod, string baseUrl, string attemptId);
         [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int BattleCitiesIsInsideCherry();
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void BattleCitiesStartCherry(string target, string callback, string attemptId);
+        [System.Runtime.InteropServices.DllImport("__Internal")]
         private static extern void BattleCitiesCancelWallet(string attemptId);
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int BattleCitiesHasPhantomCallback();
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void BattleCitiesDisconnectPhantom();
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int BattleCitiesIsPhantomConnected(string wallet);
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void BattleCitiesRestorePhantom(string target, string callback, string attemptId, string wallet, string network);
         [System.Runtime.InteropServices.DllImport("__Internal")]
         private static extern void BattleCitiesApiRequest(string target, string callback, string id, string url, string method, string payload, int timeout);
 #endif
@@ -585,10 +695,52 @@ namespace BattleCities.UI
             BattleCitiesConnectWallet(gameObjectName, callbackMethod, baseUrl, attemptId);
 #endif
         }
+        public static bool IsInsideCherry()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return BattleCitiesIsInsideCherry()!=0;
+#else
+            return false;
+#endif
+        }
+        public static void StartCherry(string target,string callback,string attemptId)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            BattleCitiesStartCherry(target,callback,attemptId);
+#endif
+        }
         public static void Cancel(string attemptId)
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             BattleCitiesCancelWallet(attemptId);
+#endif
+        }
+        public static bool HasPhantomCallback()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return BattleCitiesHasPhantomCallback()!=0;
+#else
+            return false;
+#endif
+        }
+        public static void DisconnectPhantom()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            BattleCitiesDisconnectPhantom();
+#endif
+        }
+        public static bool IsPhantomConnected(string wallet)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return !string.IsNullOrEmpty(wallet) && BattleCitiesIsPhantomConnected(wallet) != 0;
+#else
+            return false;
+#endif
+        }
+        public static void RestorePhantom(string target,string callback,string attemptId,string wallet,string network)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            BattleCitiesRestorePhantom(target,callback,attemptId,wallet,network);
 #endif
         }
         public static void Request(string target, string callback, string id, string url, string method, string payload, int timeout)

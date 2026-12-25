@@ -15,47 +15,93 @@ namespace BattleCities
         private bool replayPreparing,loadingReplay,replaySaved;
         private float replaySpeed=1;
         private string battleFuelRequestId;
+        private int lastRankedShot,queuedInventoryTick;
+        public bool IsRankedMatch=>!IsReplaying&&!IsOnline&&replayArchive?.rankedStart==true;
+        private string replayPreparationIssue;
         public bool IsReplaying=>replayPlayer!=null||loadingReplay;
-        public bool ReplayReady=>!replayPreparing;
+        private MagicBlockDrops magicDrops;
+        public string PreparationIssue=>magicDrops&&!magicDrops.Ready&&!string.IsNullOrEmpty(magicDrops.PreparationIssue)?magicDrops.PreparationIssue:replayPreparing?replayPreparationIssue:null;
+        public bool ReplayReady=>!replayPreparing&&(!magicDrops||magicDrops.Ready||IsReplaying);
+        public void PrepareMagicBeforeStart()
+        {
+            if(magicDrops&&!IsReplaying&&Simulation!=null&&!Simulation.MatchStarted&&Simulation.Tick==0)
+                magicDrops.RefreshBeforeStart();
+        }
         private string replayStatus="";
-        public string ReplayStatus {get=>(replayPreparing||replaySaved&&replayArchive!=null&&!string.IsNullOrEmpty(replayArchive.sessionId))?(replayArchive?.uploadStatus??replayStatus):replayStatus;private set=>replayStatus=value;}
+        public string ReplayStatus {get=>magicDrops&&!magicDrops.Ready&&!IsReplaying?magicDrops.Status:(replayPreparing||replaySaved&&replayArchive!=null&&!string.IsNullOrEmpty(replayArchive.sessionId))?(replayArchive?.uploadStatus??replayStatus):replayStatus;private set=>replayStatus=value;}
         public ReplayPlayer ReplayPlayback=>replayPlayer;
         public float ReplaySpeed {get=>replaySpeed;set=>replaySpeed=Mathf.Clamp(value,.25f,4);}
-        private void BeginRecording(MapData map)
+        private void BeginRecording(MapData map,ReplayArchive previous=null)
         {
+            replayArchive=null;
             replayMap=ReplayJson.Copy(map);replayPending.Clear();replaySaved=false;
+#if UNITY_EDITOR
+            if(loadingFoundry && !IsOnline) return;
+#endif
             if(tvReplay||loadingReplay||IsOnline||LevelEditor.LevelEditorPlaytest.IsActive)return;
-            StartReplayRecorder();
+            StartReplayRecorder(previous);
         }
-        private void StartReplayRecorder()
+        private void StartReplayRecorder(ReplayArchive previous=null)
         {
+            replayPreparationIssue=null;
+            if(BattleCities.UI.MainMenuApiClient.IsMagicBlock)
+            {
+                if(!magicDrops)magicDrops=GetComponent<MagicBlockDrops>();
+                if(!magicDrops)magicDrops=gameObject.AddComponent<MagicBlockDrops>();
+                magicDrops.Prepare(Simulation);
+                var loadingNotice=GetComponent<BattleConnectionNotice>();
+                if(!loadingNotice)loadingNotice=gameObject.AddComponent<BattleConnectionNotice>();
+                loadingNotice.Initialize(this);
+            }
             replaySaved=false;
-            battleFuelRequestId=BattlePreparation.Ready?BattlePreparation.FuelRequestId:null;
-            replayRecorder=new ReplayRecorder(Simulation,replayMap,Application.version,backgroundCheckpoints:true);
+            battleFuelRequestId=previous==null&&BattlePreparation.Ready?BattlePreparation.FuelRequestId:null;
+            bool ranked=previous!=null||BattlePreparation.Ready&&!IsOnline&&!BattleCities.UI.MainMenuApiClient.IsMagicBlock&&BattlePreparation.TakeRankedStart();
+            if(ranked)
+            {
+                RankedRules.Configure(Simulation);
+                lastRankedShot=queuedInventoryTick=0;
+                EnemyFire=true;
+                showDebug=false;
+            }
+            replayRecorder=new ReplayRecorder(Simulation,replayMap,Application.version+(BattleCities.UI.MainMenuApiClient.IsMagicBlock?"+magic":""),backgroundCheckpoints:true);
             // Guests keep battle recordings locally. Do not probe the browser's API cookie here:
             // it may still belong to a previously connected wallet in this browser profile.
             bool walletRecording=BattlePreparation.Ready&&BattlePreparation.OwnerProvider=="wallet";
-            replayArchive=new ReplayArchive {replay=replayRecorder.Data,apiUrl=walletRecording&&!Simulation.IsTeamBattle?BattlePreparation.ApiUrl:null,
+            replayArchive=new ReplayArchive {replay=replayRecorder.Data,rankedStart=ranked,previousSessionId=previous?.sessionId,fuelRequestId=battleFuelRequestId,apiUrl=walletRecording&&!Simulation.IsTeamBattle?BattlePreparation.ApiUrl:null,
                 ownerId=BattlePreparation.Ready?BattlePreparation.OwnerId:null,ownerProvider=BattlePreparation.Ready?BattlePreparation.OwnerProvider:null};
             ReplayStatus="Recording";
-            if(!string.IsNullOrEmpty(replayArchive.apiUrl))
+            if(ranked||!string.IsNullOrEmpty(replayArchive.apiUrl))
             {
                 replayPreparing=true;
                 var notice=GetComponent<BattleConnectionNotice>();if(!notice)notice=gameObject.AddComponent<BattleConnectionNotice>();notice.Initialize(this);
                 var recorder=replayRecorder;
                 BattleReplayService.Instance.StartCoroutine(BattleReplayService.Instance.Prepare(recorder,replayArchive,
                     ()=>this&&replayRecorder==recorder&&!recorder.Finished,
-                    ()=>{if(this&&replayRecorder==recorder){replayPreparing=false;ReplayStatus=replayArchive.uploadStatus;}}));
+                    ()=>{if(this&&replayRecorder==recorder){replayPreparing=false;replayPreparationIssue=null;ReplayStatus=replayArchive.uploadStatus;}},
+                    issue=>{if(this&&replayRecorder==recorder)replayPreparationIssue=issue;}));
             }
         }
-        public void StopRecordingForRecovery(){FinishRecording();ReplayStatus="Recovered match: recording unavailable for this round.";}
+        public void StopRecordingForRecovery()
+        {
+            FinishRecording();ReplayStatus="Recovered match: recording unavailable for this round.";
+            if(BattleCities.UI.MainMenuApiClient.IsMagicBlock)
+            {
+                var drops=GetComponent<MagicBlockDrops>();if(!drops)drops=gameObject.AddComponent<MagicBlockDrops>();
+                drops.StopForRecovery(Simulation);
+            }
+        }
         public void StartOnlineRecording()
         { if(NetworkMatch&&NetworkMatch.Object.HasStateAuthority)StartReplayRecorder(); }
         private void QueueReplayEvent(ReplayEvent e)
         {if(!IsReplaying&&Simulation!=null&&!Simulation.Won&&!Simulation.Lost)replayPending.Enqueue(e);}
+        public void EnqueueOnlinePowerup(int slot,string type)
+        {if(IsOnline&&NetworkMatch.Object.HasStateAuthority)QueueReplayEvent(new ReplayEvent{kind="powerup",slot=slot,value=type});}
         private void ApplyPendingReplayEvents()
         {
-            while(replayPending.Count>0)
+            // Inventory effects can request another pickup. Ranked spawns
+            // always belong to the following tick, including those effects.
+            int count=IsRankedMatch?replayPending.Count:int.MaxValue;
+            while(replayPending.Count>0&&count-- > 0)
             {
                 var e=replayPending.Dequeue();replayRecorder?.RecordEvent(e);
                 // The claim token is intentionally outside the replay file; playback cannot redeem it.
@@ -71,6 +117,18 @@ namespace BattleCities
             if(!string.IsNullOrEmpty(battleFuelRequestId))
             {BattleFuelReceipt.MarkStarted(replayArchive?.apiUrl,replayArchive?.ownerId,battleFuelRequestId);battleFuelRequestId=null;}
             ApplyPendingReplayEvents();
+            // Tick-zero checkpoints retain the historical default, including when
+            // the server reseeds a prepared match. The first input run records the
+            // chassis ability before any simulation tick, preserving old replays.
+            if(online==null&&Simulation.Tick==0)Simulation.EquippedSecondary=InitialSpecial;
+            if(IsRankedMatch)
+            {
+                Simulation.DisableEnemyFire=false;
+                Simulation.EquippedSecondary=(SecondaryAttack)(Simulation.SelectedTankTier+1);
+                if(command.PowerShot&&!RankedRules.ChargePossible(Simulation.Tick+1,lastRankedShot))
+                    command.PowerShot=false;
+                if(command.Fire)lastRankedShot=Simulation.Tick+1;
+            }
             replayRecorder?.BeforeStep(command,online);
             if(online!=null)Simulation.StepMultiplayer(online);else Simulation.Step(command);
             replayRecorder?.AfterStep();

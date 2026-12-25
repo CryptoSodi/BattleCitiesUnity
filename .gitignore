@@ -119,3 +119,11 @@ InitTestScene*.unity*
 
 # Generated Unity performance test metadata
 /Assets/Resources/PerformanceTestRun*.json*
+
+# Local Cloudflare CLI account cache
+/.cloudflare/
+
+# Build launcher machine-specific preferences (never store credentials here)
+/Tools/BuildLauncher/settings.local.json
+/Tools/BuildLauncher/**/__pycache__/
+/Tools/BuildLauncher/**/*.pyc

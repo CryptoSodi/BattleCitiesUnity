@@ -16,8 +16,10 @@ namespace BattleCities.UI
         MainMenuScene menu;MenuTheme theme;PreBattleArt art;MainMenuApiClient api;
         RectTransform root,header,tabsBar,footer,history,historyPaper,historyHeading,table,tableHeading;
         RectTransform empty,historyEmpty,eligibility,pickerOverlay,pickerPanel;
+        RankingRowCard personalCard;
         TMP_Text rankValue,countdown,periodCaption,tableTitle,emptyTitle,emptyDetail,historyPeriod,eligibilityText;
         UnityEngine.UI.Button picker,back;
+        UnityEngine.UI.Button lastHeaderFocus,lastRowFocus;
         readonly UnityEngine.UI.Button[] tabs=new UnityEngine.UI.Button[3];
         readonly UnityEngine.UI.Image[] selectedTabs=new UnityEngine.UI.Image[3];
         readonly TMP_Text[] tabLabels=new TMP_Text[3];
@@ -44,17 +46,18 @@ namespace BattleCities.UI
         public bool IsLoading=>loading;
         public string LoadError=>error;
         public RankingPageData Data=>snapshot;
-        public void Present(RankingPageData value){snapshot=value;loading=false;Render();}
+        public void Present(RankingPageData value){if(value?.CurrentPlayer!=null){value.CurrentPlayer=RankingPageData.ResolveCurrentPlayer(value.Rows,value.CurrentPlayer);value.MyRank=value.CurrentPlayer?.rank;}snapshot=value;loading=false;Render();}
 
         public void Configure(MainMenuScene owner,MenuTheme skin,MainMenuApiClient client,RectTransform frame)
         {
             configured=false;
             if(api)api.PlayerLoaded-=OnPlayer;
-            menu=owner;theme=skin;api=client;art=Resources.Load<PreBattleArt>("PreBattleArt");
+            menu=owner;theme=skin;api=client;art=RemoteGameArt.Load<PreBattleArt>("PreBattleArt");
             if(api)api.PlayerLoaded+=OnPlayer;
             var existing=frame.Find("Ranking screen");bool wasOpen=existing&&existing.gameObject.activeSelf;
             root=Panel("Ranking screen",frame,null);root.GetComponent<UnityEngine.UI.Image>().raycastTarget=true;
             BuildView();RebuildOptions();Render();root.gameObject.SetActive(wasOpen);configured=true;
+            RemoteScreenView.Bind("ranking",root);
         }
         public void Open(bool refresh=true)
         {
@@ -161,7 +164,7 @@ namespace BattleCities.UI
         void RefreshFooter()
         {
             if(!rankValue)return;
-            rankValue.text=snapshot==null?"—":snapshot.MyRank is int rank?"#"+rank.ToString(CultureInfo.InvariantCulture):"UNRANKED";
+            rankValue.text="YOUR RANK "+(snapshot==null?"—":snapshot.MyRank is int rank?"#"+rank.ToString(CultureInfo.InvariantCulture):"UNRANKED");
             if(selectedPeriod.IsAllTime){countdown.text="ALL TIME • ALL RECORDED MATCHES";return;}
             string rule=selectedPeriod.IsCycle?"TOP 10 EVERY "+(snapshot?.IntervalMinutes??30)+" MINUTES":"MONTHLY SEASON PAYOUT";
             string status;
@@ -188,8 +191,18 @@ namespace BattleCities.UI
         }
         void ClosePicker(bool restoreFocus=true)
         {if(pickerOverlay)pickerOverlay.gameObject.SetActive(false);ConfigureNavigation();if(restoreFocus)Focus(picker);}
-        public void KeepControllerFocus()=>Psg1UiNavigation.KeepFocus(IsPickerOpen?pickerPanel:root,
-            IsPickerOpen&&periodButtons.Count>0?periodButtons[0]:tabs[trading?1:0]);
+        public void KeepControllerFocus()
+        {
+            Psg1UiNavigation.KeepFocus(IsPickerOpen?pickerPanel:root,IsPickerOpen&&periodButtons.Count>0?periodButtons[0]:tabs[trading?1:0]);
+            if(IsPickerOpen||!EventSystem.current)return;
+            var current=EventSystem.current.currentSelectedGameObject;
+            var button=current?current.GetComponent<Button>():null;
+            if(!button)return;
+            bool changed=false;
+            if(button==back||button==tabs[0]){changed=lastHeaderFocus!=button;lastHeaderFocus=button;}
+            else if(rowButtons.Contains(button)){changed=lastRowFocus!=button;lastRowFocus=button;}
+            if(changed)ConfigureNavigation();
+        }
         void ConfigureNavigation()
         {
             if(!back||!picker)return;
@@ -199,12 +212,14 @@ namespace BattleCities.UI
                     periodButtons[Math.Max(0,i-1)],periodButtons[Math.Min(periodButtons.Count-1,i+1)]);
                 return;
             }
-            Link(tabs[0],back,back,picker,rowButtons.Count>0?rowButtons[0]:picker);
-            Link(back,tabs[0],tabs[0],picker,rowButtons.Count>0?rowButtons[0]:picker);
+            var header=Psg1UiNavigation.Available(lastHeaderFocus)?lastHeaderFocus:tabs[0];
+            var row=rowButtons.Contains(lastRowFocus)&&Psg1UiNavigation.Available(lastRowFocus)?lastRowFocus:rowButtons.Count>0?rowButtons[0]:picker;
+            Link(tabs[0],back,back,picker,row);
+            Link(back,tabs[0],tabs[0],picker,row);
             tabs[1].navigation=new Navigation{mode=Navigation.Mode.None};
             for(int i=0;i<rowButtons.Count;i++)Link(rowButtons[i],tabs[trading?1:0],picker,
-                i>0?rowButtons[i-1]:tabs[trading?1:0],i+1<rowButtons.Count?rowButtons[i+1]:picker);
-            Link(picker,tabs[0],back,rowButtons.Count>0?rowButtons[rowButtons.Count-1]:tabs[trading?1:0],tabs[trading?1:0]);
+                i>0?rowButtons[i-1]:header,i+1<rowButtons.Count?rowButtons[i+1]:picker);
+            Link(picker,tabs[0],back,row,header);
         }
         static void Link(Selectable target,Selectable left,Selectable right,Selectable up,Selectable down)
         {target.navigation=new Navigation{mode=Navigation.Mode.Explicit,selectOnLeft=left,selectOnRight=right,selectOnUp=up,selectOnDown=down};}

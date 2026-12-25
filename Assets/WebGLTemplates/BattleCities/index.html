@@ -7,6 +7,14 @@
     <title>Battle Cities</title>
     <link rel="icon" type="image/png" href="TemplateData/battle-cities-logo.png">
     <link rel="stylesheet" href="TemplateData/style.css">
+    <script id="battle-cities-loading" src="TemplateData/battle-cities-loading.js" defer></script>
+    <script>
+      // DOMContentLoaded waits for deferred scripts, even if Unity's loader finishes first.
+      window.battleCitiesWalletScriptsReady = new Promise((resolve) =>
+        document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+    </script>
+    <script src="StreamingAssets/BattleCitiesCheckout/phantom.js?v={{{ PRODUCT_VERSION }}}" defer></script>
+    <script src="StreamingAssets/BattleCitiesCheckout/wallet.js?v={{{ PRODUCT_VERSION }}}" defer></script>
     <link id="battle-cities-viewport" rel="stylesheet" href="TemplateData/battle-cities-viewport.css">
 #if SHOW_DIAGNOSTICS
     <link rel="stylesheet" href="<<<TemplateData/diagnostics.css>>>">
@@ -26,6 +34,7 @@
             <div id="unity-progress-bar-empty" role="progressbar" aria-label="Loading Battle Cities" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div id="unity-progress-bar-full"></div>
             </div>
+            <output id="unity-progress-percentage" aria-hidden="true">0%</output>
           </div>
         </div>
       </div>
@@ -129,6 +138,10 @@
       var script = document.createElement("script");
       script.src = loaderUrl;
       script.onload = () => {
+        // Deferred wallet scripts must finish before Unity checks for an OAuth return.
+        window.battleCitiesWalletScriptsReady.then(startUnity);
+      };
+      function startUnity() {
         const loadingContainer = document.querySelector("#unity-loading-container");
         const progressBarFull = document.querySelector("#unity-progress-bar-full");
 
@@ -186,7 +199,7 @@
               }).catch((message) => {
                 alert(message);
               });
-            };
+            }
 
       document.body.appendChild(script);
 

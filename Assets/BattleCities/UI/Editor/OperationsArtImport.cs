@@ -12,6 +12,16 @@ namespace BattleCities.Editor
     {
         const string Destination="Assets/BattleCities/UI/Art/operations";
         const string Resource="Assets/BattleCities/UI/Resources/OperationsArt.asset";
+        public static void ImportReferralIcon()
+        {
+            string path=Destination+"/social-refer-and-earn.png";
+            var art=AssetDatabase.LoadAssetAtPath<OperationsArt>(Resource);
+            if(!art||!File.Exists(path))throw new FileNotFoundException("Referral artwork or OperationsArt is missing.");
+            art.referral=ImportSprite(path,"social-refer-and-earn");
+            if(!art.referral)throw new InvalidOperationException("Referral artwork did not import as a sprite.");
+            EditorUtility.SetDirty(art);AssetDatabase.SaveAssetIfDirty(art);
+            Debug.Log("REFERRAL SOCIAL ICON IMPORTED");
+        }
         // Newly generated illustrations requested by the user; import only, never rebuild the scene.
         public static void Import(string legacyRoot="C:/repos/BattleCity")
         {
@@ -49,6 +59,12 @@ namespace BattleCities.Editor
                     entries.Add(new FieldManualEntry{category=category.Groups["category"].Value,slug=Read("slug"),name=Read("name"),role=Read("role"),lore=Read("lore"),effect=Read("effect"),source=Read("source")});
                 }
             var jsonPath=Destination+"/field-manual.json";
+            foreach(var entry in entries)if(entry.category=="powerups"&&entry.slug=="wipeout")entry.effect="DEALS 1 DAMAGE TO EACH ENEMY NPC. TOUGHER TANKS SURVIVE.";
+            foreach(var power in new[]{("max-healer","MAX HEALER","RESTORES YOUR TANK TO ITS MAXIMUM HEALTH."),("health-healer","+2 HEALTH HEALER","RESTORES TWO HEALTH, UP TO YOUR TANK MAXIMUM."),("rapid-shooter","RAPID SHOOTER","4X FIRING RATE FOR 10 SECONDS."),("rapid-shooter-long","RAPID SHOOTER 60S","4X FIRING RATE FOR 60 SECONDS.")})
+            {
+                entries.RemoveAll(e=>e.category=="powerups"&&e.slug==power.Item1);
+                entries.Add(new FieldManualEntry{category="powerups",slug=power.Item1,name=power.Item2,role=power.Item1.Contains("healer")?"SUPPORT POWERUP":"OFFENSIVE POWERUP",lore="FIELD SUPPLY FOR YOUR EQUIPPED TANK.",effect=power.Item3,source="DROP / SHOP"});
+            }
             File.WriteAllText(jsonPath,JsonUtility.ToJson(new FieldManualEntries{entries=entries.ToArray()},true));
             AssetDatabase.ImportAsset(jsonPath);art.manual=AssetDatabase.LoadAssetAtPath<TextAsset>(jsonPath);
             File.WriteAllText(Destination+"/sources.json","{\n  \"source\": \"BattleCity/public/assets/headquarters-v2, socials-v2, headquarters/manual\",\n  \"artChat\": \"01a094c4-7348-79f3-9b5b-13a6013430db\",\n  \"manualContent\": \"BattleCity/src/wiki/WikiData.ts\",\n  \"purpose\": \"Quarters, Treasury, Field Manual and Socials UI\",\n  \"importer\": \"OperationsArtImport; whole transparent sprites, preserved proportions\"\n}\n");
@@ -64,7 +80,9 @@ namespace BattleCities.Editor
         static Sprite ImportSprite(string source,string name)
         {
             if(!File.Exists(source)){Debug.LogWarning("Operations artwork missing: "+source);return null;}
-            string path=Destination+"/"+name+".png";File.Copy(source,path,true);AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
+            string path=Destination+"/"+name+".png";
+            if(!string.Equals(Path.GetFullPath(source),Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase))File.Copy(source,path,true);
+            AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
             var importer=(TextureImporter)AssetImporter.GetAtPath(path);importer.textureType=TextureImporterType.Sprite;
             importer.alphaIsTransparency=true;importer.mipmapEnabled=true;importer.filterMode=FilterMode.Trilinear;
             importer.maxTextureSize=1024;importer.textureCompression=TextureImporterCompression.Compressed;

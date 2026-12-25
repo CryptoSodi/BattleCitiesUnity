@@ -12,6 +12,31 @@ namespace BattleCities
     public sealed partial class BattleGame
     {
         bool authoringPreview;
+        FoundryDraftView draftFoundry;
+        bool HasDraftDeck => draftFoundry && draftFoundry.HasDeck;
+
+        // Match the indoor arena without carrying its weather into another draft.
+        void TickFoundryWeather(float dt)
+        {
+            var saved=(weather.Clouds,weather.Rain,weather.Cycle,weather.TimeOfDay);
+            try
+            {
+                weather.Clouds=weather.Rain=weather.Cycle=false;
+                weather.TimeOfDay=.435f;
+                weather.Tick(dt,Simulation.Width/64f,Simulation.Height/64f,sun,reflections);
+                FoundryView.LightDeck(sun);
+            }
+            finally { (weather.Clouds,weather.Rain,weather.Cycle,weather.TimeOfDay)=saved; }
+        }
+
+        void BuildFoundryDraft(MapData map)
+        {
+            draftFoundry=null;
+            if (!LevelEditorPlaytest.IsActive || IsOnline || IsFoundry || tvReplay) return;
+            var saved=UnityEditor.SessionState.GetString(LevelEditorPlaytest.Key+"Draft","{}");
+            var layout=FoundryLayout.Read(Newtonsoft.Json.Linq.JObject.Parse(saved)["editor"]?["foundry"],map);
+            draftFoundry=FoundryDraftView.Build(stageRoot,Simulation,layout,particleMaterial);
+        }
 
         // Calls the same ground, shoreline, region-fragment and prop builders as gameplay.
         // The inactive carrier never runs Awake, input, economy, combat or the HUD.
@@ -33,7 +58,8 @@ namespace BattleCities
                 builder.street = builder.Material(new Color(.24f,.28f,.29f));
                 builder.pavement = builder.Material(new Color(.58f,.58f,.51f));
                 builder.paint = builder.Material(new Color(.82f,.81f,.65f));
-                builder.water = Resources.Load<BattleVisualAssets>("BattleVisualAssets").WaterMaterial;
+                builder.water = RemoteGameArt.Load<BattleVisualAssets>("BattleVisualAssets").WaterMaterial;
+                builder.draftFoundry=FoundryDraftView.Build(root,builder.Simulation,document.FoundryPlan(),null);
                 builder.BuildParts(); builder.BuildGround(map); builder.BuildEnvironment(map); builder.BuildStageLights(map); builder.RebuildTerrain();
                 foreach (var batch in builder.batches)
                 {
@@ -51,13 +77,7 @@ namespace BattleCities
                 {
                     var tank = Instantiate(document.TankModel,World(element.X+32,element.Y+32),Quaternion.Euler(0,element.Kind == LevelElementKind.PlayerSpawn ? 0 : 180,0),root);
                     tank.name = element.Kind == LevelElementKind.PlayerSpawn ? "Player spawn" : "Enemy spawn"; tank.transform.localScale = Vector3.one*.86f;
-                    foreach (var renderer in tank.GetComponentsInChildren<Renderer>())
-                        renderer.sharedMaterials = renderer.sharedMaterials.Select(source => {
-                            if (source.name != "PrimaryPaint" && source.name != "SecondaryArmor") return source;
-                            var material = new Material(source); builder.ownedMaterials.Add(material);
-                            Color color = element.Kind == LevelElementKind.PlayerSpawn ? new Color(.93f,.66f,.09f) : new Color(.65f,.19f,.12f);
-                            if (source.name == "SecondaryArmor") color *= .68f; color.a=1; material.color=color; return material;
-                        }).ToArray();
+                    BattleTankAppearance.Apply(tank,new TankState{Player=element.Kind==LevelElementKind.PlayerSpawn},builder.tankPaint,builder.ownedMaterials);
                 }
             }
             finally

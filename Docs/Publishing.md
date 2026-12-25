@@ -1,5 +1,17 @@
 # Publishing the game
 
+## Interactive build launcher
+
+Double-click `Build-Launcher.bat` at the project root for the terminal menu in
+`Tools/BuildLauncher/`. It offers Web/Android, editable game version and Android
+version code, localhost, individual/all web fronts, phone installation, GitHub APK
+publication and PSG1 draft upload. Web publication is web-only; Android hosts and
+verifies OTA artwork before installing or publishing its APK. See
+[the launcher guide](../Tools/BuildLauncher/README.md) for setup, outputs and tests.
+
+The older launchers below remain available; `Deploy-Web.bat` retains its older APK
+carry-forward workflow. Use the new launcher for web-only releases.
+
 The Unity repository owns the public game releases and web deployment:
 
 - Game: https://play.battlecities.com/
@@ -136,3 +148,10 @@ Web version selection and manual Pages defaults select a release with a web ZIP.
 Verification covers package/version, ARM64/non-debuggable release, APK signatures,
 16 KB zip alignment, original certificate, and source/compiled Firebase values.
 Hardware installation, wallet handoff, gameplay and push delivery require device checks.
+## Optional smaller Android APK with remote artwork
+
+The closed-editor signed build supports `-RemoteArtBaseUrl` to move selected UI
+artwork into a separately hosted, verified AssetBundle. See [Remote artwork](RemoteArtwork.md)
+for build instructions, cache behavior, recovery, and the required R2 rollout checks.
+Signed Android releases use the production OTA artwork URL by default; `-SelfContained`
+explicitly opts into bundled artwork. Do not publish an OTA APK before hosting its exact bundle.

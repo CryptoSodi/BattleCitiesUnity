@@ -1,3 +1,4 @@
+using BattleCities.UI;
 using System;
 using System.Linq;
 using BattleCities.Core;
@@ -35,15 +36,16 @@ namespace BattleCities.Multiplayer
             canvas.transform.SetParent(transform,false);canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=200;
             var scaler=canvas.GetComponent<UnityEngine.UI.CanvasScaler>();scaler.uiScaleMode=UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution=new Vector2(1280,900);scaler.matchWidthOrHeight=.5f;
-            open=Button(canvas.transform,"ONLINE",new Vector2(92,-74),new Vector2(158,38),Show);
+            open=Button(canvas.transform,ScreenContent.Text("lobby","online-ac7e24","ONLINE"),new Vector2(92,-74),new Vector2(158,38),Show);
+            open.gameObject.SetActive(DevelopmentOverlays.Visible);
             var openRect=(RectTransform)open.transform;openRect.anchorMin=openRect.anchorMax=new Vector2(0,1);
             panel=new GameObject("Room panel",typeof(RectTransform),typeof(UnityEngine.UI.Image));panel.transform.SetParent(canvas.transform,false);
-            var rect=(RectTransform)panel.transform;rect.anchorMin=new Vector2(.12f,.08f);rect.anchorMax=new Vector2(.88f,.92f);rect.offsetMin=rect.offsetMax=Vector2.zero;
+            var rect=(RectTransform)panel.transform;float sideInset=ScreenContent.Number("lobby","panel-side-inset",0.12f);rect.anchorMin=new Vector2(sideInset,.08f);rect.anchorMax=new Vector2(1-sideInset,.92f);rect.offsetMin=rect.offsetMax=Vector2.zero;
             panel.GetComponent<UnityEngine.UI.Image>().color=Dark;
-            heading=Label(panel.transform,"BATTLE TOGETHER",32,TextAnchor.MiddleCenter);Place(heading.rectTransform,.05f,.95f,.84f,.96f);
-            mode=Button(panel.transform,"CO-OP",Vector2.zero,Vector2.zero,()=>Session.SelectedMode=BattleModeRules.NextOnline(Session.SelectedMode));
+            heading=Label(panel.transform,ScreenContent.Text("lobby","battle-together-75d3e6","BATTLE TOGETHER"),32,TextAnchor.MiddleCenter);Place(heading.rectTransform,.05f,.95f,.84f,.96f);
+            mode=Button(panel.transform,ScreenContent.Text("lobby","co-op-d71cfe","CO-OP"),Vector2.zero,Vector2.zero,()=>Session.SelectedMode=BattleModeRules.NextOnline(Session.SelectedMode));
             Place((RectTransform)mode.transform,.06f,.47f,.75f,.83f);modeLabel=mode.GetComponentInChildren<UnityEngine.UI.Text>();
-            region=Button(panel.transform,"REGION",Vector2.zero,Vector2.zero,()=>Session.Region=BattleSession.RegionCodes[(Array.IndexOf(BattleSession.RegionCodes,Session.Region)+1)%BattleSession.RegionCodes.Length]);
+            region=Button(panel.transform,ScreenContent.Text("lobby","region-9d14e4","REGION"),Vector2.zero,Vector2.zero,()=>Session.Region=BattleSession.RegionCodes[(Array.IndexOf(BattleSession.RegionCodes,Session.Region)+1)%BattleSession.RegionCodes.Length]);
             Place((RectTransform)region.transform,.53f,.94f,.75f,.83f);regionLabel=region.GetComponentInChildren<UnityEngine.UI.Text>();
             mapLabel=Label(panel.transform,"MAP 01",22,TextAnchor.MiddleCenter);Place(mapLabel.rectTransform,.22f,.78f,.66f,.73f);
             previousMap=Button(panel.transform,"<",Vector2.zero,Vector2.zero,()=>Session.SelectedMap=Session.SelectedMap<=1?35:Session.SelectedMap-1);Place((RectTransform)previousMap.transform,.06f,.2f,.66f,.73f);
@@ -52,24 +54,24 @@ namespace BattleCities.Multiplayer
             Place((RectTransform)inputGo.transform,.06f,.94f,.56f,.64f);inputGo.GetComponent<UnityEngine.UI.Image>().color=new Color(.16f,.19f,.19f);
             code=inputGo.GetComponent<UnityEngine.UI.InputField>();code.characterLimit=16;code.targetGraphic=inputGo.GetComponent<UnityEngine.UI.Image>();
             code.textComponent=Label(inputGo.transform,"",24,TextAnchor.MiddleCenter);Stretch(code.textComponent.rectTransform);
-            var placeholder=Label(inputGo.transform,"FRIEND'S ROOM CODE",20,TextAnchor.MiddleCenter);placeholder.color=new Color(.65f,.7f,.69f);Stretch(placeholder.rectTransform);code.placeholder=placeholder;
-            create=Button(panel.transform,"CREATE ROOM",Vector2.zero,Vector2.zero,()=>{_ = Session.Connect(true,"");});Place((RectTransform)create.transform,.06f,.47f,.46f,.54f);
-            join=Button(panel.transform,"JOIN ROOM",Vector2.zero,Vector2.zero,()=>{_ = Session.Connect(false,code.text);});Place((RectTransform)join.transform,.53f,.94f,.46f,.54f);
+            var placeholder=Label(inputGo.transform,ScreenContent.Text("lobby","friend-s-room-code-dae415","FRIEND'S ROOM CODE"),20,TextAnchor.MiddleCenter);placeholder.color=new Color(.65f,.7f,.69f);Stretch(placeholder.rectTransform);code.placeholder=placeholder;
+            create=Button(panel.transform,ScreenContent.Text("lobby","create-room-563695","CREATE ROOM"),Vector2.zero,Vector2.zero,()=>{_ = Session.Connect(true,"");});Place((RectTransform)create.transform,.06f,.47f,.46f,.54f);
+            join=Button(panel.transform,ScreenContent.Text("lobby","join-room-ca8bf7","JOIN ROOM"),Vector2.zero,Vector2.zero,()=>{_ = Session.Connect(false,code.text);});Place((RectTransform)join.transform,.53f,.94f,.46f,.54f);
             roomLabel=Label(panel.transform,"",24,TextAnchor.MiddleCenter);Place(roomLabel.rectTransform,.06f,.94f,.38f,.45f);
             roster=Label(panel.transform,"",18,TextAnchor.MiddleCenter);Place(roster.rectTransform,.06f,.94f,.29f,.38f);
             status=Label(panel.transform,"",19,TextAnchor.MiddleCenter);Place(status.rectTransform,.06f,.94f,.17f,.29f);
-            quickControls=Label(panel.transform,"DRIVE  WASD     AIM  ARROW KEYS\nFIRE / CHARGE  SPACE\nCHANGE WEAPON  Q     DEPLOY  E / RIGHT CLICK",19,TextAnchor.MiddleCenter);
+            quickControls=Label(panel.transform,"DRIVE  WASD     AIM  ARROW KEYS\nFIRE / CHARGE  SPACE\nDEPLOY  E / RIGHT CLICK",19,TextAnchor.MiddleCenter);
             Place(quickControls.rectTransform,.08f,.92f,.25f,.45f);quickControls.gameObject.SetActive(false);
-            start=Button(panel.transform,"START MATCH",Vector2.zero,Vector2.zero,()=>{Session.Match.RequestStart();Hide();});Place((RectTransform)start.transform,.06f,.47f,.075f,.155f);
-            rematch=Button(panel.transform,"REMATCH LOBBY",Vector2.zero,Vector2.zero,()=>{Session.Match.RequestRematch();terminalShown=false;});Place((RectTransform)rematch.transform,.06f,.47f,.075f,.155f);
-            leave=Button(panel.transform,"LEAVE ROOM",Vector2.zero,Vector2.zero,()=>{if(Session.CanCancelConnection)Session.CancelConnection();else _ = Session.Leave();});Place((RectTransform)leave.transform,.53f,.94f,.075f,.155f);
-            close=Button(panel.transform,"BACK TO GAME",Vector2.zero,Vector2.zero,Hide);Place((RectTransform)close.transform,.3f,.7f,.015f,.065f);
+            start=Button(panel.transform,ScreenContent.Text("lobby","start-match-2bf823","START MATCH"),Vector2.zero,Vector2.zero,()=>{Session.Match.RequestStart();Hide();});Place((RectTransform)start.transform,.06f,.47f,.075f,.155f);
+            rematch=Button(panel.transform,ScreenContent.Text("lobby","rematch-lobby-fae500","REMATCH LOBBY"),Vector2.zero,Vector2.zero,()=>{Session.Match.RequestRematch();terminalShown=false;});Place((RectTransform)rematch.transform,.06f,.47f,.075f,.155f);
+            leave=Button(panel.transform,ScreenContent.Text("lobby","leave-room-d7f4d7","LEAVE ROOM"),Vector2.zero,Vector2.zero,()=>{if(Session.CanCancelConnection)Session.CancelConnection();else _ = Session.Leave();});Place((RectTransform)leave.transform,.53f,.94f,.075f,.155f);
+            close=Button(panel.transform,ScreenContent.Text("lobby","back-to-game-dbbd2e","BACK TO GAME"),Vector2.zero,Vector2.zero,Hide);Place((RectTransform)close.transform,.3f,.7f,.015f,.065f);
             BuildRoomCodeKeypad();
             panel.SetActive(false);
         }
         public void Show()
         {
-            if(!panel)return;
+            if(!panel||Session.MenuMatchmaking)return;
             if(!Visible)previousSelection=EventSystem.current?EventSystem.current.currentSelectedGameObject:null;
             EnsureEventSystem();panel.SetActive(true);
             ConfigureController();openedFrame=Time.frameCount;
@@ -87,16 +89,27 @@ namespace BattleCities.Multiplayer
         private void Update()
         {
             if(!canvas||!Session)return;
+            if(Session.MenuMatchmaking){if(open.gameObject.activeSelf)open.gameObject.SetActive(false);return;}
             if(!replayGame&&SceneManager.GetActiveScene().name=="BattleCity")replayGame=UnityEngine.Object.FindAnyObjectByType<BattleGame>();
+#if UNITY_EDITOR
+            if (replayGame && replayGame.FoundryPractice) { open.gameObject.SetActive(false); return; }
+#endif
             if(replayGame&&(replayGame.IsReplaying||replayGame.HasMatchResult||replayGame.ResultsVisible))
             {open.gameObject.SetActive(false);if(Visible){panel.SetActive(false);ReleaseController();}return;}
             bool available=SceneManager.GetActiveScene().name!="Login";
-            bool psgMenu=RuntimePlatformInfo.IsPsg1&&SceneManager.GetActiveScene().name=="MainMenu";
+            bool psgMenu=(RuntimePlatformInfo.UsesControllerNavigation)&&SceneManager.GetActiveScene().name=="MainMenu";
             if(psgMenu&&!mainMenuView)mainMenuView=UnityEngine.Object.FindFirstObjectByType<UI.MainMenuScene>();
             var homeHud=psgMenu&&mainMenuView?mainMenuView.Content.Find("Status Bar"):null;
-            open.gameObject.SetActive(available&&!Visible&&(!homeHud||homeHud.gameObject.activeInHierarchy));
+            open.gameObject.SetActive(DevelopmentOverlays.Visible&&available&&!Visible&&(!homeHud||homeHud.gameObject.activeInHierarchy));
             ((RectTransform)open.transform).anchoredPosition=psgMenu
                 ?new Vector2(128,-206):new Vector2(92,-74);
+            if(SceneManager.GetActiveScene().name=="BattleCity")
+            {
+                var hud=BattleHudLayout.Current;
+                float slots=RuntimePlatformInfo.PowerupUi==PowerupUiMode.WebTopLeft?94*hud.OverlayScale*hud.Scale:0;
+                float y=(hud.TopHeightPixels+slots)/Mathf.Max(.01f,canvas.scaleFactor)+27;
+                ((RectTransform)open.transform).anchoredPosition=new Vector2(92,-y);
+            }
             var match=Session.Match;
             bool advancing=match&&match.Mode==BattleMode.Coop&&match.Won&&match.Map<35;
             bool ended=match&&(match.Won||match.Lost)&&!advancing;
@@ -120,8 +133,8 @@ namespace BattleCities.Multiplayer
             bool quick=Session.QuickMatching;
             mode.gameObject.SetActive(!quick);region.gameObject.SetActive(!quick);
             mapLabel.gameObject.SetActive(!quick);previousMap.gameObject.SetActive(!quick);nextMap.gameObject.SetActive(!quick);
-            code.gameObject.SetActive(!quick&&!RuntimePlatformInfo.IsPsg1);
-            codeButton.gameObject.SetActive(!quick&&RuntimePlatformInfo.IsPsg1);
+            code.gameObject.SetActive(!quick&&!(RuntimePlatformInfo.UsesControllerNavigation));
+            codeButton.gameObject.SetActive(!quick&&(RuntimePlatformInfo.UsesControllerNavigation));
             create.gameObject.SetActive(!quick);join.gameObject.SetActive(!quick);
             roomLabel.gameObject.SetActive(!quick);quickControls.gameObject.SetActive(quick&&!ended);
             close.gameObject.SetActive(!quick);
@@ -136,14 +149,22 @@ namespace BattleCities.Multiplayer
             if(!editable&&codeKeypad.activeSelf)CloseRoomCodeKeypad();
             modeLabel.text=BattleModeRules.Label(match?match.Mode:Session.SelectedMode);
             regionLabel.text="REGION: "+Session.Region.ToUpperInvariant();mapLabel.text="MAP "+(match?match.Map:Session.SelectedMap).ToString("00");
+#if UNITY_EDITOR || (UNITY_WEBGL && BATTLE_COPPER_TEST)
+            int arena = match ? match.Map : CopperFoundryAssets.RequestedMap(Session.SelectedMode);
+            if (CopperFoundryAssets.IsArena(arena))
+            {
+                mapLabel.text=CopperFoundryAssets.Label(arena);
+                previousMap.interactable=nextMap.interactable=false;
+            }
+#endif
             roomLabel.text=connected?(Session.QuickMatching?"AUTOMATIC MATCH":"ROOM  "+Session.RoomCode):BattleModeRules.PlayerLimit(Session.SelectedMode)+" PLAYERS";
-            roster.text=match?string.Join("   ",Enumerable.Range(0,4).Where(i=>match.Players[i]!=Fusion.PlayerRef.None).Select(i=>"P"+(i+1)+(i==match.LocalSlot?" (YOU)":"")+"  ♥ "+match.Participants[i].Lives)):"Co-op: defend together. Brawl: destroy the enemy base. CTF: capture three flags.";
+            roster.text=match?string.Join("   ",Enumerable.Range(0,4).Where(i=>(match.SeatMask & (1<<i))!=0).Select(i=>(match.IsPilot(i)?BattleNetworkMatch.Callsign(match.PilotSeed,i):"P"+(i+1))+(i==match.LocalSlot?" (YOU)":"")+"  ♥ "+match.Participants[i].Lives)):"Co-op: defend together. Brawl: destroy the enemy base. CTF: capture three flags.";
             heading.text=ended&&BattleModeRules.IsTeamMode(match.Mode)?(match.Winner>=0?"TEAM "+(BattleSimulation.TeamForSlot(match.Winner)+1)+" WINS":"DRAW"):ended?(match.Mode==BattleMode.Versus?(match.Winner>=0?"PLAYER "+(match.Winner+1)+" WINS":"DRAW"):(match.Won?"STAGE CLEAR":"BASE LOST / TEAM ELIMINATED")):quick?"GET READY TO BATTLE":"BATTLE TOGETHER";
             status.text=Session.Status+(connected&&match&&!match.Started?"\n"+(Session.QuickMatching?(match.RequiredPlayers==4?"The match starts when four players join.":"The match starts when two players join."):Session.IsHost?"Start when everyone has joined.":"Waiting for the host to start."):"");
             if(quick&&!ended)
             {
-                roster.text=match?match.PlayerCount+" / "+match.RequiredPlayers+" PLAYERS CONNECTED":"SEARCHING FOR A MATCH";
-                status.text=match&&match.PlayerCount>=match.RequiredPlayers?"Players found. Match starting soon...":connected?(match&&match.RequiredPlayers==4?"Waiting for four players. Defend your eagle and destroy the opposing base.":"Waiting for another player to join..."):"Finding a match...";
+                roster.text=match?MatchmakingScreen.ReadyText(match.OccupiedCount,match.RequiredPlayers):"SEARCHING FOR A MATCH";
+                status.text=match&&match.OccupiedCount>=match.RequiredPlayers?"Match starting soon...":connected?(match&&match.RequiredPlayers==4?"Defend your eagle and destroy the opposing base.":"Waiting for another player to join..."):"Finding a match...";
             }
             else if(quick&&ended)status.text="Match complete.";
             start.gameObject.SetActive(connected&&!ended&&!Session.QuickMatching);start.interactable=Session.IsHost&&match&&!match.Started&&match.PlayerCount>=match.RequiredPlayers;
@@ -152,15 +173,18 @@ namespace BattleCities.Multiplayer
             leave.GetComponentInChildren<UnityEngine.UI.Text>().text=Session.CanCancelConnection?"CANCEL CONNECTION":"LEAVE ROOM";
             close.interactable=!Session.Busy;
             close.GetComponentInChildren<UnityEngine.UI.Text>().text=SceneManager.GetActiveScene().name=="MainMenu"?"BACK TO MENU":"BACK TO GAME";
-            if(RuntimePlatformInfo.IsPsg1)
+            var activeGame=UnityEngine.Object.FindFirstObjectByType<BattleGame>();
+            bool canSwap=activeGame&&activeGame.CanSwapSpecials;
+            quickControls.text=(RuntimePlatformInfo.UsesControllerNavigation) ? BattleGamepadBindings.HelpFor(canSwap)
+                : "DRIVE  WASD     AIM  ARROW KEYS\nFIRE / CHARGE  SPACE\nDEPLOY  E / RIGHT CLICK"+(canSwap?"     SWITCH SPECIAL  Q":"");
+            if((RuntimePlatformInfo.UsesControllerNavigation))
             {
-                quickControls.text=BattleGamepadBindings.Help;
                 ConfigureLobbyNavigation();
             }
         }
         private void ConfigureController()
         {
-            if(!RuntimePlatformInfo.IsPsg1||!EventSystem.current)return;
+            if(!(RuntimePlatformInfo.UsesControllerNavigation)||!EventSystem.current)return;
             if(controllerInput!=null&&controllerInput.MatchesCurrent)return;
             ReleaseController();controllerInput=new Psg1UiInput();
         }
@@ -172,8 +196,9 @@ namespace BattleCities.Multiplayer
         private void EnsureEventSystem()
         {
             if(EventSystem.current)return;
-            var go=new GameObject("Multiplayer EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
-            go.transform.SetParent(transform,false);
+            // The lobby survives scene changes. Its fallback input system must not
+            // follow it back to MainMenu, which already has its own input module.
+            new GameObject("Multiplayer EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
         }
         private UnityEngine.UI.Text Label(Transform parent,string text,int size,TextAnchor alignment)
         {

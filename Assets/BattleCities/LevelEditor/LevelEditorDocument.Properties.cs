@@ -82,7 +82,13 @@ namespace BattleCities.LevelEditor
             if (PropertyHeading) PropertyHeading.text = surface ? "WATER / SURFACE" : tree ? "TREE PROPERTIES" : building ? "BUILDING PROPERTIES" : BrushProperties ? "BRUSH PROPERTIES" : "ELEMENT PROPERTIES";
             if (TileSizeHelp) TileSizeHelp.text = Snap == 32 ? "SMALL: 2 x 2 per large tile" : Snap == 16 ? "FINE: 4 x 4 per large tile" : "LARGE: one full tile";
             if (!SelectionLabel) return;
-            if (building)
+            if (BrushProperties ? BrushKind == LevelElementKind.Foundry : Selected && Selected.Kind == LevelElementKind.Foundry)
+            {
+                string key = BrushProperties ? Brush : Selected.Tile;
+                var size = BrushProperties ? FoundryBrushes.Size(key,Snap) : Selected.Size;
+                SelectionLabel.text = FoundryBrushes.Label(key) + "  /  " + size.x + " x " + size.y + " units\n" + FoundryBrushes.Description(key);
+            }
+            else if (building)
             {
                 var prefab = BuildingPrefab(ActiveBuilding);
                 Vector2 size = !BrushProperties && Selected ? Selected.Size : prefab ? new Vector2(prefab.FootprintWidth, prefab.FootprintHeight) : Vector2.zero;

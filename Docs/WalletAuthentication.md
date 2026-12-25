@@ -4,7 +4,7 @@ The existing Login and main-menu wallet buttons select their provider at runtime
 
 | Build/device | Provider |
 | --- | --- |
-| WebGL | Phantom browser extension (`window.phantom.solana`) |
+| WebGL | Phantom Browser SDK: direct Phantom wallet connection |
 | Seeker / other Android devices | Solana Mobile Wallet Adapter wallet chooser |
 | PSG1 | Jupiter Wallet (`ag.jup.jupiter.android`) over Mobile Wallet Adapter |
 | Unity Editor / desktop standalone | Clear unavailable message; guest play remains available |
@@ -15,6 +15,13 @@ The device simulator previews the layout but cannot open a real Android wallet.
 Mobile buttons display **CONNECT WALLET** or **CONNECT JUPITER** instead of the
 web button's baked Phantom artwork. PSG1 **B** cancels a pending attempt after
 returning to the game.
+
+For shop checkout, PSG1's Jupiter bridge checks the returned transaction's basic
+shape and passes it to the shared Unity quote validator. That validator permits
+only unchanged purchase instructions or the same narrowly allowlisted Lighthouse
+safety assertions accepted by the API; other changes are rejected before
+submission. The API independently verifies the quote and signature before it
+broadcasts the transaction. PSG1 continues to target Jupiter specifically.
 
 ## Verification and session lifecycle
 
@@ -31,6 +38,32 @@ The existing API performs signature verification and challenge expiry/reuse
 checks. No backend changes are required. The default API is
 `https://api.battlecities.com`; native wallet login requires HTTPS.
 
+## Phantom Browser SDK
+
+The WebGL template loads the locally bundled Phantom Browser SDK before Unity
+starts. The Portal app ID is `4d0d9b85-042f-477b-93d4-2176fd01d740`.
+The web Connect Wallet action goes directly to the injected Phantom wallet;
+the game does not show a provider chooser or offer Google or Apple sign-in.
+The game only restores a purchase wallet if it matches the authenticated account.
+
+Merely configuring an app ID or integrating the SDK does not guarantee an app
+directory listing; check Phantom's current listing requirements and availability.
+When the SDK bundle is unavailable, the existing injected-Phantom connection
+remains as a fallback.
+
+To regenerate just the committed JavaScript bundles after changing wallet code:
+
+```shell
+cd Tools/Wallet
+npm ci
+npm run build
+npm test
+```
+
+This does not build or publish a Unity player. Before release, test each enabled
+wallet on the actual web origin, including sign-in and a shop transaction.
+These checks require a real wallet.
+
 Web requests include cookies, and the web hosting origin must be allowed by the
 API's existing credentialed CORS policy. The wallet result carries an attempt ID;
 cancelled, timed-out, disabled-scene and superseded attempts cannot authenticate
@@ -46,13 +79,12 @@ and seed phrases never enter the game.
 
 ## Android build dependency
 
-`Assets/Plugins/Android/BattleCitiesWallet.androidlib` is a Gradle library plugin
-with its own manifest, package-visibility queries and consumer keep rules for
-Unity's JNI bridge. It resolves the official
-`com.solanamobile:mobile-wallet-adapter-clientlib:2.1.1` from Maven Central.
-This version supports the project's Android API 36 / Unity 6.6 toolchain;
-MWA 2.2.0 requires API 37. The plugin uses no Google services.
-Keep AndroidX enabled in Gradle (Unity's current generated configuration already does).
+The Solana Unity SDK handles Android wallet authorization and transactions.
+`Assets/Plugins/Android/BattleCitiesWallet.androidlib` retains the Android
+package-visibility queries and encrypted game-session storage called through JNI.
+It also retains cleanup of authorization data saved by older versions. It does
+not implement the wallet login or checkout flow or depend on the old native
+Mobile Wallet Adapter client library. Keep AndroidX enabled for the Unity SDK.
 
 ## Checks
 
@@ -81,6 +113,8 @@ Before shipping, test rebuilt WebGL and Android players with real wallets:
 ## References
 
 - [Phantom direct integration](https://docs.phantom.com/solana/integrating-phantom)
+- [Phantom Browser SDK](https://docs.phantom.com/sdks/browser-sdk)
+- [Phantom domain verification](https://docs.phantom.com/phantom-portal/verify-domain)
 - [Solana Mobile Android integration](https://github.com/solana-mobile/mobile-wallet-adapter/blob/main/android/docs/integration_guide.md)
 - [Mobile Wallet Adapter protocol](https://github.com/solana-mobile/mobile-wallet-adapter/blob/main/spec/spec.md)
 - [Unity Android library plugins](https://docs.unity3d.com/Manual/android-library-plugin-create.html)

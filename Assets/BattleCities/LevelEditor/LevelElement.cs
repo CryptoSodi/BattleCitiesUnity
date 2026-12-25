@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace BattleCities.LevelEditor
 {
-    public enum LevelElementKind { Terrain, Ground, Prop, PlayerSpawn, EnemySpawn, Base, Light }
+    public enum LevelElementKind { Terrain, Ground, Prop, PlayerSpawn, EnemySpawn, Base, Light, Foundry }
 
     [ExecuteAlways, DisallowMultipleComponent]
     public sealed class LevelElement : MonoBehaviour
@@ -36,7 +36,8 @@ namespace BattleCities.LevelEditor
         public Box Bounds => new Box(X, Y, Size.x, Size.y);
         public bool IsBuilding => Kind == LevelElementKind.Prop && BattleBuildings.IsBuilding(Tile);
         public MapBuildingSettings ExportBuilding() => IsBuilding && OverrideBuildingLighting ? BuildingLighting.Copy() : null;
-        public bool SupportsDamage => (Kind == LevelElementKind.Terrain && ((Tile ?? "").Contains("brick") || Tile == "steel")) ||
+        public bool SupportsDamage => (Kind == LevelElementKind.Foundry && Tile == FoundryBrushes.Brick) ||
+            (Kind == LevelElementKind.Terrain && ((Tile ?? "").Contains("brick") || Tile == "steel")) ||
             (Kind == LevelElementKind.Prop && (PropRole == "solidCover" || PropRole == "destructibleObstacle" || PropRole == "bulletBlocker"));
         public MapDamage ExportDamage() => OverrideDamage && SupportsDamage ? Damage.Copy() : null;
         public void SetBounds(float x, float y, float width, float height)

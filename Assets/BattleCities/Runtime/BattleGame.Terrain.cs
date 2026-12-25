@@ -16,7 +16,11 @@ namespace BattleCities
         {
             terrainSurfaces.Clear();
             var ground=stageRoot.GetComponentsInChildren<BattleGroundSurface>();
-            foreach(var type in Simulation.Terrain.Where(w=>w.Alive&&BattleTerrain.IsSurface(w.Type)).Select(w=>w.Type).Distinct())
+            IEnumerable<Wall> terrain=Simulation.Terrain;
+#if UNITY_EDITOR
+            if (draftFoundry) terrain=terrain.Where(w=>!draftFoundry.HidesSurface(w)).ToArray();
+#endif
+            foreach(var type in terrain.Where(w=>w.Alive&&BattleTerrain.IsSurface(w.Type)).Select(w=>w.Type).Distinct())
             {
                 Material material=water;
                 if(type!=BattleTerrain.Water&&!terrainMaterials.TryGetValue(type,out material))
@@ -30,7 +34,7 @@ namespace BattleCities
                 }
                 var root=new GameObject(type+" joined surface");root.transform.SetParent(stageRoot,false);
                 var surface=root.AddComponent<BattleWaterSurface>();
-                surface.Build(Simulation.Terrain,material,BattleTerrain.IsBasin(type)?ground:null,type,TerrainSurfaceHeight(type));
+                surface.Build(terrain,material,BattleTerrain.IsBasin(type)?ground:null,type,TerrainSurfaceHeight(type));
                 terrainSurfaces.Add(surface);
             }
         }

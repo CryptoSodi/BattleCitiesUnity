@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -13,48 +15,102 @@ namespace BattleCities.UI
     {
         readonly ConcurrentQueue<string> responses=new ConcurrentQueue<string>();
         string attempt;
-        byte[] message;
+        byte[] quotedTransaction;
         Action<JObject> completed;
+        Action walletSubmissionStarting;
+        Action walletSubmissionUnsupported;
         double deadline;
+        CancellationTokenSource cancellation;
         public bool IsPending=>attempt!=null;
 #if UNITY_WEBGL && !UNITY_EDITOR
-        [DllImport("__Internal")] static extern void BattleCitiesSignCheckout(string target,string callback,string attempt,string transaction,string wallet,string expiry,string scriptUrl);
+        [DllImport("__Internal")] static extern void BattleCitiesSignCheckout(string target,string callback,string attempt,string transaction,string wallet,string expiry,string scriptUrl,string label);
         [DllImport("__Internal")] static extern void BattleCitiesCancelCheckout(string attempt);
 #endif
-#if UNITY_ANDROID && !UNITY_EDITOR
-        AndroidJavaObject operation;
-        Callback callback;
-        [Preserve] sealed class Callback : AndroidJavaProxy
+        public void Sign(string transaction,string wallet,string expiry,Action<JObject> onCompleted,string label="Buy game item",Action onWalletSubmissionStarting=null,Action onWalletSubmissionUnsupported=null)
         {
-            readonly ConcurrentQueue<string> queue;
-            public Callback(ConcurrentQueue<string> value):base("com.battlecities.wallet.MobileWalletCheckout$Callback"){queue=value;}
-            [Preserve] public void onComplete(string json){queue.Enqueue(json);}
-        }
-#endif
-        public void Sign(string transaction,string wallet,string expiry,Action<JObject> onCompleted)
-        {
-            Cancel();completed=onCompleted;attempt=Guid.NewGuid().ToString("N");deadline=Time.realtimeSinceStartupAsDouble+150;
+            Cancel();completed=onCompleted;walletSubmissionStarting=onWalletSubmissionStarting;walletSubmissionUnsupported=onWalletSubmissionUnsupported;attempt=Guid.NewGuid().ToString("N");deadline=Time.realtimeSinceStartupAsDouble+150;
             try
             {
                 var bytes=Convert.FromBase64String(transaction);
                 if(bytes.Length<=65||bytes.Length>1232||bytes[0]!=1||string.IsNullOrEmpty(wallet)
                     ||!DateTimeOffset.TryParse(expiry,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var end)||end<=DateTimeOffset.UtcNow)
                     throw new FormatException();
-                message=new byte[bytes.Length-65];Array.Copy(bytes,65,message,0,message.Length);
+                quotedTransaction=(byte[])bytes.Clone();
 #if UNITY_WEBGL && !UNITY_EDITOR
                 BattleCitiesSignCheckout(gameObject.name,nameof(OnWalletSigned),attempt,transaction,wallet,expiry,
-                    Application.streamingAssetsPath.TrimEnd('/')+"/BattleCitiesCheckout/wallet.js");
+                    Application.streamingAssetsPath.TrimEnd('/')+"/BattleCitiesCheckout/wallet.js",label);
 #elif UNITY_ANDROID && !UNITY_EDITOR
-                callback=new Callback(responses);
-                using(var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using(var activity=player.GetStatic<AndroidJavaObject>("currentActivity"))
-                using(var bridge=new AndroidJavaClass("com.battlecities.wallet.MobileWalletCheckout"))
-                    operation=bridge.CallStatic<AndroidJavaObject>("sign",activity,transaction,wallet,expiry,RuntimePlatformInfo.IsPsg1,attempt,callback);
+                cancellation=new CancellationTokenSource();
+                _=SignAndroid(bytes,wallet,expiry,attempt,cancellation.Token);
 #else
                 Finish(new JObject{{"ok",false},{"error","Wallet checkout runs in the web build or on an Android device."}});
 #endif
             }
             catch {Finish(new JObject{{"ok",false},{"error","Could not open wallet checkout. Refresh the price and try again."}});}
+        }
+#if UNITY_ANDROID && !UNITY_EDITOR
+        async Task SignAndroid(byte[] bytes,string wallet,string expiry,string attemptId,CancellationToken token)
+        {
+            try
+            {
+                if(!await SeekerGameWallet.Client.IsAvailable(token))
+                    throw new WalletAdapterException("NO_WALLET_FOUND", "No compatible wallet is available.");
+                var result=await SeekerGameWallet.CheckoutQuotedTransaction(bytes,wallet,token,
+                    DateTimeOffset.Parse(expiry,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal),
+                    ()=>{if(walletSubmissionStarting==null)throw new InvalidOperationException("Payment recovery is unavailable.");walletSubmissionStarting();},
+                    ()=>{if(walletSubmissionUnsupported==null)throw new InvalidOperationException("Payment recovery is unavailable.");walletSubmissionUnsupported();});
+                if(!token.IsCancellationRequested)
+                {
+                    var response=new JObject{{"ok",true},{"attemptId",attemptId}};
+                    if(result.signed!=null)response["signedTransaction"]=Convert.ToBase64String(result.signed);
+                    else {response["walletSubmitted"]=true;response["signature"]=Base58(result.submitted,0,result.submitted.Length);}
+                    responses.Enqueue(response.ToString());
+                }
+            }
+            catch(OperationCanceledException) { }
+            catch(Exception error)
+            {
+                bool definitelyNotSubmitted=SeekerGameWallet.DefinitelyNotSubmitted(error);
+                bool reconnect=SeekerGameWallet.NeedsReconnect(error);
+                await SeekerGameWallet.ClearRejectedAuthorization(error);
+                if(!token.IsCancellationRequested) responses.Enqueue(new JObject{{"ok",false},{"attemptId",attemptId},
+                    {"definitelyNotSubmitted",definitelyNotSubmitted},{"errorCode",reconnect?"wallet-not-ready":"wallet-error"},
+                    {"error",DescribeSigningFailure(error)}}.ToString());
+            }
+        }
+#endif
+        internal static string DescribeSigningFailure(Exception error)
+        {
+            if(error is SeekerCheckoutException checkout)
+            {
+                switch(checkout.Reason)
+                {
+                    case "account-mismatch": return "The wallet account changed. Reconnect and sign in with the account you want to use.";
+                    case "quote-expired": return "The price expired while the wallet was open. Request a fresh price and try again.";
+                    case "transaction-changed": return "The wallet returned a transaction that differs from the purchase quote. No payment was submitted."
+                        + (checkout.Detail != null ? " (" + checkout.Detail + ")" : "");
+                }
+            }
+            if(error is WalletAdapterException sdk)
+            {
+                string code=sdk.Code;
+                switch(code)
+                {
+                    case "NO_WALLET_FOUND": return "No compatible wallet is available. Install or open a wallet, then connect it.";
+                    case "NOT_CONNECTED": case "AUTHORIZATION_DECLINED": return "Your wallet connection needs approval again. Reconnect the wallet used to sign in.";
+                    case "UNSUPPORTED_OPERATION": return "This wallet cannot complete the purchase. Try another wallet.";
+                    case "REQUEST_DECLINED": return "The wallet did not complete the request. Check payment status before trying again.";
+                    case "CANCELLED": case "SESSION_CLOSED": case "TIMEOUT": case "ASSOCIATION_FAILED":
+                        return "The wallet session ended before payment status was confirmed. Check payment status before trying again.";
+                }
+                if(!string.IsNullOrEmpty(code)&&code.Length<=40)
+                {
+                    bool safe=true;
+                    foreach(char c in code)if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_')){safe=false;break;}
+                    if(safe)return "Wallet request did not complete ("+code+"). Check payment status before trying again.";
+                }
+            }
+            return "The wallet request did not complete. Check payment status before trying again.";
         }
         [Preserve] public void OnWalletSigned(string json){responses.Enqueue(json);}
         void Update()
@@ -68,28 +124,37 @@ namespace BattleCities.UI
                     if((string)value["attemptId"]!=attempt)continue;
                     if((bool?)value["ok"]==true)
                     {
+                        if((bool?)value["walletSubmitted"]==true)
+                        {
+                            string submittedSignature=(string)value["signature"];
+                            if(string.IsNullOrEmpty(submittedSignature)||submittedSignature.Length<80||submittedSignature.Length>90)throw new FormatException();
+                            Finish(value);continue;
+                        }
                         var bytes=Convert.FromBase64String((string)value["signedTransaction"]??"");
-                        if(bytes.Length!=message.Length+65||bytes[0]!=1)throw new FormatException();
-                        for(int i=0;i<message.Length;i++)if(bytes[i+65]!=message[i])throw new FormatException();
+                        if(bytes.Length<=65||bytes.Length>1232||bytes[0]!=1)throw new FormatException();
+#if !UNITY_WEBGL || UNITY_EDITOR
+                        if(!ApprovedCheckoutTransaction.Matches(quotedTransaction,bytes,out var difference))
+                            throw new SeekerCheckoutException("transaction-changed",difference);
+#endif
                         string signature=Base58(bytes,1,64);
                         bool nonzero=false;for(int i=1;i<65;i++)nonzero|=bytes[i]!=0;
                         if(!nonzero)throw new FormatException();value["signature"]=signature;
                     }
                 }
+                catch(SeekerCheckoutException error) {value=new JObject{{"ok",false},{"error",DescribeSigningFailure(error)}};}
                 catch {value=new JObject{{"ok",false},{"error","The wallet returned an invalid signed transaction."}};}
                 Finish(value);
             }
-            if(IsPending&&Time.realtimeSinceStartupAsDouble>=deadline)Finish(new JObject{{"ok",false},{"error","Wallet signing timed out. No payment was submitted."}});
+            if(IsPending&&Time.realtimeSinceStartupAsDouble>=deadline)Finish(new JObject{{"ok",false},{"error","The wallet request timed out. Check payment status before trying again."}});
         }
         void Finish(JObject value){var callbackAction=completed;Cancel();callbackAction?.Invoke(value);}
         public void Cancel()
         {
+            cancellation?.Cancel();cancellation?.Dispose();cancellation=null;
 #if UNITY_WEBGL && !UNITY_EDITOR
             if(attempt!=null)BattleCitiesCancelCheckout(attempt);
-#elif UNITY_ANDROID && !UNITY_EDITOR
-            if(operation!=null){try{operation.Call("cancel");}catch(AndroidJavaException){}operation.Dispose();operation=null;}callback=null;
 #endif
-            attempt=null;completed=null;message=null;while(responses.TryDequeue(out _)){}
+            attempt=null;completed=null;walletSubmissionStarting=null;walletSubmissionUnsupported=null;quotedTransaction=null;while(responses.TryDequeue(out _)){}
         }
         internal static string Base58(byte[] bytes,int offset,int count)
         {

@@ -53,11 +53,11 @@ namespace BattleCities.Editor
                     EditorApplication.update-=FlowTick;SessionState.SetString("BattleCities.ResultsFlow","PASS: victory takeover, input gate, navigation, next stage, defeat takeover and Continue to menu.");
                     Debug.Log(FlowResult);EditorApplication.isPlaying=false;return;
                 }
-                flowPhase++;flowAt=EditorApplication.timeSinceStartup+.75;
+                flowPhase++;flowAt=EditorApplication.timeSinceStartup+((flowPhase==1||flowPhase==2)?BattleEndTransition.TravelSeconds+BattleEndTransition.HoldSeconds+.75:.75);
             }
             catch(Exception error){EditorApplication.update-=FlowTick;SessionState.SetString("BattleCities.ResultsFlow","FAIL: "+error);Debug.LogError(FlowResult);EditorApplication.isPlaying=false;}
         }
-        static void EndMatch(BattleGame game,bool won)
+        internal static void EndMatch(BattleGame game,bool won)
         {
             var s=game.Simulation;
             s.ApplyFrame(new BattleFrame{Tick=s.Tick,Score=s.Score,Started=true,Won=won,Lost=!won,BaseAlive=s.BaseAlive,
@@ -116,6 +116,17 @@ namespace BattleCities.Editor
                 target.Create();camera.targetTexture=target;canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=camera;canvas.planeDistance=1;
                 canvas.GetComponent<CanvasScaler>().enabled=false;canvas.scaleFactor=height/900f;
                 Canvas.ForceUpdateCanvases();screen.RefreshLayout();Canvas.ForceUpdateCanvases();
+                var columns=canvas.transform.Find("Full TV frame/Player results/Columns");
+                var roster=Resources.Load<OperationsArt>("OperationsArt").playerTanks;
+                for(int tier=0;tier<4;tier++)
+                {
+                    var cell=(RectTransform)columns.Find("Column "+(tier+2));
+                    var tank=cell.Find("Tank").GetComponent<Image>();
+                    Check(tank.sprite && tank.sprite==roster[tier] && tank.preserveAspect && !cell.Find("Caption"),
+                        "icon-only roster column "+tier+" at "+name);
+                    var center=cell.InverseTransformPoint(tank.rectTransform.TransformPoint(tank.rectTransform.rect.center));
+                    Check(Vector2.Distance(center,cell.rect.center)<.1f,"centered tank "+tier+" at "+name);
+                }
                 foreach(var button in screen.GetComponentsInChildren<Button>())
                 {
                     var skin=button.image;float corner=skin.sprite.border.x/(skin.pixelsPerUnit*skin.pixelsPerUnitMultiplier);

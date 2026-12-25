@@ -23,6 +23,7 @@ namespace BattleCities.UI
         Image titleIcon,emptyIcon,detailIcon;
         TMP_Text title,introTitle,introDescription,status,emptyTitle,emptyDescription,detailTitle,detailRole,detailLore,detailEffect,detailSource,footerCaption;
         Button footerAction;
+        Button lastTabFocus,lastCardFocus;
         TankRosterScroll scroll;GridLayoutGroup grid;
         readonly List<Button> tabs=new List<Button>();
         readonly List<Image> tabSelections=new List<Image>();
@@ -45,6 +46,7 @@ namespace BattleCities.UI
         public bool IsOpen=>root&&root.gameObject.activeSelf;
         public bool IsSocials=>page==Page.Socials;
         public Page CurrentPage=>page;
+        string ScreenId=>page==Page.Socials?"socials":page==Page.Treasury?"treasury":page==Page.Manual?"manual":page==Page.ManualDetail?"manualdetail":"quarters";
         public RectTransform Root=>root;
         public TankRosterScroll Scroll=>scroll;
         public int ItemCount=>items.Count;
@@ -53,19 +55,20 @@ namespace BattleCities.UI
         public void Configure(MainMenuScene owner,MenuTheme skin,MainMenuApiClient client,RectTransform frame)
         {
             CancelRequest();configured=false;if(api)api.PlayerLoaded-=OnPlayer;
-            menu=owner;theme=skin;api=client;art=Resources.Load<PreBattleArt>("PreBattleArt");shopArt=Resources.Load<ShopArt>("ShopArt");illustrations=Resources.Load<OperationsArt>("OperationsArt");
+            menu=owner;theme=skin;api=client;art=RemoteGameArt.Load<PreBattleArt>("PreBattleArt");shopArt=RemoteGameArt.Load<ShopArt>("ShopArt");illustrations=RemoteGameArt.Load<OperationsArt>("OperationsArt");
             playerIdentity=api?.LastPlayer?.walletAddress??api?.LastPlayer?.id;BindSocialProgress();
             if(illustrations&&illustrations.manual)manual=JsonUtility.FromJson<FieldManualEntries>(illustrations.manual.text).entries;
             if(api)api.PlayerLoaded+=OnPlayer;
             var old=frame.Find("Operations screen");bool open=old&&old.gameObject.activeSelf;
             root=Panel("Operations screen",frame,null);root.GetComponent<Image>().raycastTarget=true;
             BuildView();configured=true;Render();root.gameObject.SetActive(open);
+            RemoteScreenView.Bind("quarters",root,()=>page==Page.Socials?"socials":page==Page.Treasury?"treasury":page==Page.Manual?"manual":page==Page.ManualDetail?"manualdetail":"quarters");
         }
         public void Open(bool socials=false)
         {
             if(!IsConfigured)return;
             HideLinkInstructions(false);
-            page=socials?Page.Socials:Page.Quarters;history=false;category=0;activeCard=null;
+            page=socials?Page.Socials:Page.Quarters;history=false;category=0;activeCard=null;lastTabFocus=lastCardFocus=null;
             if(socials){BindSocialProgress();socialResultMessage=null;}
             statusMessage=socials?"CHECKING SOCIAL TASKS...":"SELECT A SECTION TO CONTINUE";
             root.gameObject.SetActive(true);root.SetAsLastSibling();menu.SetHeroVisible(false);menu.SetTankSelectorBackdrop(true);
@@ -100,7 +103,7 @@ namespace BattleCities.UI
         {
             if(target==Page.Quarters)activeCard=page==Page.Treasury?"quarter-0":"quarter-1";
             else if(target==Page.Manual&&page==Page.ManualDetail)activeCard=entryId;
-            CancelRequest();page=target;focused=hovered=-1;
+            CancelRequest();page=target;focused=hovered=-1;lastTabFocus=lastCardFocus=null;
             statusMessage=page==Page.Quarters?"SELECT A SECTION TO CONTINUE":page==Page.Manual?"SELECT AN ENTRY TO VIEW FIELD INTELLIGENCE":page==Page.ManualDetail?"FIELD MANUAL • B / BACK TO RETURN":"BALANCES, ITEMS & TRANSACTION HISTORY";
             Render();menu.RefreshLayout();ResetScroll();FocusFirst();
         }
@@ -108,7 +111,18 @@ namespace BattleCities.UI
         void ResetScroll(){Canvas.ForceUpdateCanvases();scroll.StopMovement();scroll.verticalNormalizedPosition=1;}
         void FocusFirst(){int selected=items.FindIndex(item=>item.Key==activeCard);Focus(cards.Count>0&&items.Count>0?cards[Mathf.Max(0,selected)].Button:tabs.Count>0?tabs[0]:footerAction);}
         static void Focus(Selectable button){if(button&&EventSystem.current)EventSystem.current.SetSelectedGameObject(button.gameObject);}
-        public void KeepControllerFocus()=>Psg1UiNavigation.KeepFocus(IsLinkNoticeOpen?linkNotice:root,IsLinkNoticeOpen?linkOpen:items.Count>0?cards[0].Button:tabs.Count>0?tabs[0]:footerAction);
+        public void KeepControllerFocus()
+        {
+            Psg1UiNavigation.KeepFocus(IsLinkNoticeOpen?linkNotice:root,IsLinkNoticeOpen?linkOpen:items.Count>0?cards[0].Button:tabs.Count>0?tabs[0]:footerAction);
+            if(IsLinkNoticeOpen||!EventSystem.current)return;
+            var current=EventSystem.current.currentSelectedGameObject;
+            var button=current?current.GetComponent<Button>():null;
+            if(!button)return;
+            bool changed=false;
+            if(tabs.Contains(button)){changed=lastTabFocus!=button;lastTabFocus=button;}
+            else if(ledgerRows.Contains(button)||cards.Exists(card=>card.Button==button)){changed=lastCardFocus!=button;lastCardFocus=button;}
+            if(changed)ConfigureNavigation();
+        }
         public void FocusCard(int index,bool value,bool pointer)
         {
             if(index<0||index>=items.Count)return;

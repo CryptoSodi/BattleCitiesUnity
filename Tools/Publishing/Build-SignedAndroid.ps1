@@ -1,11 +1,15 @@
 [CmdletBinding()]
-param([string]$Version='1.0.0',[ValidateRange(1,2100000000)][int]$VersionCode=1,[string]$ExistingBuildDirectory)
+param([string]$Version='1.0.0',[ValidateRange(1,2100000000)][int]$VersionCode=1,[string]$ExistingBuildDirectory,[string]$RemoteArtBaseUrl,[switch]$SelfContained)
 $ErrorActionPreference='Stop'
+if($SelfContained -and $RemoteArtBaseUrl){throw 'Choose either OTA artwork or an explicit self-contained APK.'}
+if(-not $SelfContained -and -not $ExistingBuildDirectory -and -not $RemoteArtBaseUrl){$RemoteArtBaseUrl='https://assets.battlecities.com/android/art'}
 . (Join-Path $PSScriptRoot 'Automation-Functions.ps1')
+Assert-GameBuildDiskSpace Android
 $lock=Enter-GameAutomation
 $editor=$null
 try {
  if(-not $ExistingBuildDirectory){$editor=Assert-GameBuildReady Android}
+ if($RemoteArtBaseUrl -and ($editor -or $ExistingBuildDirectory)){throw 'Remote artwork builds require Unity closed and a fresh build directory.'}
  $job=Join-Path $script:GameRoot ("Builds/Android/$Version-v$VersionCode/"+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
   if($ExistingBuildDirectory){
   $job=[IO.Path]::GetFullPath($ExistingBuildDirectory)
@@ -21,7 +25,7 @@ try {
   if($saved.version -ne $Version -or $saved.androidVersionCode -ne $VersionCode -or $saved.androidApplicationId -ne 'sol.battle.cities' -or -not $saved.exportAndroidProject){throw 'Existing export identity/version mismatch'}
   $report=Get-Content -LiteralPath $reportPath -Raw|ConvertFrom-Json
  }else{
- $request=[ordered]@{version=$Version;target='Android';outputPath=$export;reportPath=$reportPath;androidVersionCode=$VersionCode;buildAppBundle=$false;testNetwork=$false;exportAndroidProject=$true;androidApplicationId='sol.battle.cities'}
+ $request=[ordered]@{version=$Version;target='Android';outputPath=$export;reportPath=$reportPath;androidVersionCode=$VersionCode;buildAppBundle=$false;testNetwork=$false;exportAndroidProject=$true;androidApplicationId='sol.battle.cities';remoteArtBaseUrl=$RemoteArtBaseUrl}
  [IO.File]::WriteAllText($requestPath,($request|ConvertTo-Json))
  Write-Host "Signed Android $Version ($VersionCode). Output: $job"
  if($editor){
@@ -50,7 +54,7 @@ try {
   $prior=$env:BATTLECITIES_BUILD_REQUEST
   try{
    $env:BATTLECITIES_BUILD_REQUEST=$requestPath
-   $null=Invoke-GameTool unity @('build',$script:GameRoot,'--target','Android','--execute-method','BattleCities.Editor.AutomationBuild.Build','--output-path',$export,'--log-file',(Join-Path $job 'unity-build.log'),'--allow-dirty-build','--no-tail','--timeout','3600') -Echo
+   $null=Invoke-GameTool unity @('build',$script:GameRoot,'--target','Android','--execute-method','BattleCities.Editor.AutomationBuild.Build','--output',$export,'--log-file',(Join-Path $job 'unity-build.log'),'--allow-dirty-build','--no-tail','--timeout','3600') -Echo
   }finally{$env:BATTLECITIES_BUILD_REQUEST=$prior}
   $report=Get-Content -LiteralPath $reportPath -Raw|ConvertFrom-Json
  }

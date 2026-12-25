@@ -21,6 +21,11 @@ namespace BattleCities.LevelEditor
         public void Refresh()
         {
             bool active = Document && ((!string.IsNullOrEmpty(BuildingKey) && BuildingKey == Document.ActiveBuilding) || (!string.IsNullOrEmpty(BuildingPageKey) && BuildingPageKey == Document.BuildingPage) || (BrushKey == "Prop:" + LevelEditorCatalog.DefaultBuilding && Document.Tool == "Paint" && Document.BrushKind == LevelElementKind.Prop && LevelEditorCatalog.IsBuilding(Document.Brush)) || (!string.IsNullOrEmpty(TreeKey) && TreeKey == Document.ActiveTree) || (BrushKey == "Prop:forest_tree_a" && Document.Tool == "Paint" && Document.BrushKind == LevelElementKind.Prop && LevelEditorCatalog.IsTree(Document.Brush)) || (!string.IsNullOrEmpty(SurfaceKey) && SurfaceKey == Document.ActiveSurface) || (SizeKey > 0 && SizeKey == Document.Snap) || (BrushKey == "Terrain:water" && Document.Tool == "Paint" && LevelEditorCatalog.IsSurface(Document.Brush)) || (!string.IsNullOrEmpty(BrushKey) && Document.Tool == "Paint" && BrushKey == Document.BrushKind + ":" + Document.Brush) || (!string.IsNullOrEmpty(ToolKey) && Document.Tool == ToolKey));
+            if (Document && ToolKey == "FoundryDeck")
+            {
+                active = Document.FoundryDeck;
+                if (Caption) Caption.text = active ? "DECK + PIPES   ON" : "DECK + PIPES   OFF";
+            }
             if (Flat)
             {
                 if (Background) { Background.sprite = null; Background.color = active ? new Color32(239,189,67,255) : Thumbnail ? new Color32(226,225,211,255) : new Color32(30,65,90,255); }

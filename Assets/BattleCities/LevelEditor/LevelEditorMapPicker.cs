@@ -36,7 +36,23 @@ namespace BattleCities.LevelEditor
             if (!Document) return;
             if (Maps == null || index < 0 || index >= Maps.Length || !Maps[index])
             { Document.Status("This map is missing from the saved library. Check its TextAsset reference."); return; }
-            if (Document.OpenLibraryMap(Maps[index])) Close();
+            if (!Document.OpenLibraryMap(Maps[index])) return;
+            Close();
+            // Bring the template's brushes into view in the saved scrollable palette.
+            if (Document.Viewport && Document.Viewport.canvas)
+            {
+                foreach (var button in Document.Viewport.canvas.GetComponentsInChildren<LevelEditorButton>(true))
+                {
+                    if (button.ToolKey != "FoundryDeck") continue;
+                    var scroll=button.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+                    if (scroll)
+                    {
+                        scroll.StopMovement();
+                        scroll.verticalNormalizedPosition=Document.FoundryDeck ? 0 : 1;
+                    }
+                    break;
+                }
+            }
         }
         void Update()
         {

@@ -68,6 +68,9 @@ if ($index -notmatch '<meta[^>]+name="viewport"') {
 $brandDirectory = Join-Path $PSScriptRoot '../../Assets/WebGLTemplates/BattleCities/TemplateData'
 $logoSource = Join-Path $brandDirectory 'battle-cities-logo.png'
 $styleSource = Join-Path $brandDirectory 'style.css'
+foreach ($skin in @('battle-cities-fullscreen-blue.png','battle-cities-fullscreen-gold.png')) {
+    Copy-Item -LiteralPath (Join-Path $brandDirectory $skin) -Destination (Join-Path $templateDirectory $skin)
+}
 $logoBytes = [IO.File]::ReadAllBytes($logoSource)
 if ($logoBytes.Length -lt 8 -or [BitConverter]::ToString($logoBytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') {
     throw 'The game logo is not a PNG. Download Git LFS assets before preparing the site.'
@@ -86,6 +89,11 @@ $index = [regex]::Replace($index, $logoPattern, $logoElement)
 $index = $index.Replace('href="TemplateData/style.css"', 'href="TemplateData/' + $styleName + '"')
 $index = [regex]::Replace($index, '<link[^>]+rel="(?:shortcut )?icon"[^>]*>', '<link rel="icon" type="image/png" href="' + $logoUrl + '">')
 $index = $index.Replace('</head>', '    <link rel="preload" as="image" href="' + $logoUrl + '">' + "`n  </head>")
+$loadingSource = Join-Path $brandDirectory 'battle-cities-loading.js'
+$loadingName = 'battle-cities-loading.' + (Get-ReleaseSha256 $loadingSource).Substring(0, 12) + '.js'
+Copy-Item -LiteralPath $loadingSource -Destination (Join-Path $templateDirectory $loadingName)
+$index = [regex]::Replace($index, '<script id="battle-cities-loading"[^>]*>\s*</script>\s*', '')
+$index = $index.Replace('</head>', '    <script id="battle-cities-loading" src="TemplateData/' + $loadingName + '" defer></script>' + "`n  </head>")
 [IO.File]::WriteAllText($indexPath, $index, [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $siteDirectory '.nojekyll'), '')
 $releaseInfo = [ordered]@{

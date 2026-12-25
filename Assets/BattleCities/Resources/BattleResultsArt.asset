@@ -28,7 +28,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 8fca48482bfd4cd4bb95abe714ce1e72, type: 3}
   - {fileID: 21300000, guid: 6a72a54dd67612a49ba0426d50040894, type: 3}
   tanks:
-  - {fileID: -4552107494924540277, guid: aaf5ad2d1a8e3d2499d18cc156587b5c, type: 3}
-  - {fileID: 7016150275349600982, guid: ce96d84758f9d874b921ad82b077bd38, type: 3}
-  - {fileID: -2845481488082104249, guid: 6d5a674b038aea444b41074b282820ba, type: 3}
-  - {fileID: 7825183866733181154, guid: acd9ecd0b0d7d4e4391177fc3d9117cf, type: 3}
+  - {fileID: 1135612159295214548, guid: f0e74f8a48473084f8786baf5537b0fd, type: 3}
+  - {fileID: -926711855478776023, guid: 562c601812cd9534e9871da246e98be7, type: 3}
+  - {fileID: 3881675274392882265, guid: 8fcb9858225c7e14198a467586cae57c, type: 3}
+  - {fileID: 5830843985586904733, guid: 7fb203d455e7a8b4b9fd6cfe285a2126, type: 3}

@@ -75,7 +75,7 @@ namespace BattleCities.UI
             {
                 var token=source?[Slots[i]]??(i==3?source?["passive"]:null);
                 string item=token?.Type==JTokenType.String?token.Value<string>():null;
-                if(item!="extra-life"&&Array.IndexOf(Items,item)>=0&&OwnedPowerCount(item)>0&&used.Add(item))result[Slots[i]]=item;
+                if(Array.IndexOf(Items,item)>=0&&OwnedPowerCount(item)>0&&used.Add(item))result[Slots[i]]=item;
             }
             return result;
         }
@@ -83,14 +83,13 @@ namespace BattleCities.UI
         {
             if(busy||!inLoadout||index<0||index>3)return;
             activeSlot=index;status.text="SLOT 0"+(index+1)+" • SELECT AN OWNED POWER FROM INVENTORY";RefreshLoadoutView();LoadoutNavigation();
-            int first=Array.FindIndex(Items,item=>item!="extra-life"&&OwnedPowerCount(item)>0);
+            int first=Array.FindIndex(Items,item=>OwnedPowerCount(item)>0);
             if(first>=0)Focus(loadoutRows[first]);
         }
         public void EquipLoadoutPower(string item)
         {
             if(busy||accountLoading||!inLoadout)return;
             if(account==null||inventoryUnavailable){status.text=inventoryUnavailable?"INVENTORY UNAVAILABLE • REOPEN LOADOUT TO RETRY":"CONNECT YOUR ACCOUNT TO EQUIP OWNED POWERS";return;}
-            if(item=="extra-life"){status.text="EXTRA LIVES CANNOT BE EQUIPPED IN ACTIVE SLOTS";return;}
             if(Array.IndexOf(Items,item)<0||OwnedPowerCount(item)<=0){status.text="POWER NOT OWNED • VISIT SHOP TO RESTOCK";return;}
             for(int i=0;i<4;i++)if(i!=activeSlot&&EquippedPower(i)==item){status.text=PowerName(item)+" IS ALREADY IN SLOT 0"+(i+1);return;}
             loadout[Slots[activeSlot]]=item;loadoutDirty=true;status.text=PowerName(item)+" EQUIPPED IN SLOT 0"+(activeSlot+1);UpdateView();
@@ -103,7 +102,7 @@ namespace BattleCities.UI
             if(UnityEngine.EventSystems.EventSystem.current&&UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject==clearSlot.gameObject)Focus(slotButtons[activeSlot]);
         }
         void CancelLoadoutRequests()
-        {loadoutGeneration++;StopAllCoroutines();inventoryRoutine=null;accountLoading=busy=launchRequested=false;}
+        {if(battleGuide)battleGuide.Cancel();loadoutGeneration++;CancelMatchFuelCheck();StopAllCoroutines();inventoryRoutine=null;accountLoading=busy=launchRequested=false;}
         public void Close(bool restoreFocus=true)
         {
             CancelLoadoutRequests();
@@ -112,15 +111,16 @@ namespace BattleCities.UI
         void LoadoutNavigation()
         {
             if(!loadoutWorkspace)return;
-            back.navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,selectOnDown=slotButtons[1],selectOnUp=proceed,selectOnLeft=clearSlot.interactable?clearSlot:loadoutRows[0],selectOnRight=back};
+            var slot=Psg1UiNavigation.Available(lastSlotFocus)?lastSlotFocus:slotButtons[activeSlot];
+            back.navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,selectOnDown=slot,selectOnUp=proceed,selectOnLeft=clearSlot.interactable?clearSlot:loadoutRows[0],selectOnRight=back};
             for(int i=0;i<4;i++)slotButtons[i].navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,
                 selectOnUp=i<2?back:slotButtons[i-2],selectOnDown=i<2?slotButtons[i+2]:i==2&&clearSlot.interactable?clearSlot:proceed,
-                selectOnLeft=i%2==0?loadoutRows[Math.Min(i*2,7)]:slotButtons[i-1],selectOnRight=i%2==0?slotButtons[i+1]:slotButtons[i]};
-            for(int i=0;i<8;i++)loadoutRows[i].navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,
-                selectOnUp=i>0?loadoutRows[i-1]:back,selectOnDown=i<7?loadoutRows[i+1]:clearSlot.interactable?clearSlot:proceed,
-                selectOnLeft=back,selectOnRight=slotButtons[activeSlot]};
-            clearSlot.navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,selectOnUp=slotButtons[2],selectOnDown=back,selectOnLeft=loadoutRows[7],selectOnRight=proceed};
-            proceed.navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,selectOnUp=slotButtons[2],selectOnDown=back,selectOnLeft=clearSlot.interactable?clearSlot:loadoutRows[7],selectOnRight=slotButtons[3]};
+                selectOnLeft=i%2==0?loadoutRows[Math.Min(i*2,Items.Length-1)]:slotButtons[i-1],selectOnRight=i%2==0?slotButtons[i+1]:slotButtons[i]};
+            for(int i=0;i<Items.Length;i++)loadoutRows[i].navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,
+                selectOnUp=i>0?loadoutRows[i-1]:back,selectOnDown=i<Items.Length-1?loadoutRows[i+1]:clearSlot.interactable?clearSlot:proceed,
+                selectOnLeft=back,selectOnRight=slot};
+            clearSlot.navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,selectOnUp=slot,selectOnDown=back,selectOnLeft=loadoutRows[Items.Length-1],selectOnRight=proceed};
+            proceed.navigation=new UnityEngine.UI.Navigation{mode=UnityEngine.UI.Navigation.Mode.Explicit,selectOnUp=slot,selectOnDown=back,selectOnLeft=clearSlot.interactable?clearSlot:loadoutRows[Items.Length-1],selectOnRight=slotButtons[3]};
         }
     }
 }

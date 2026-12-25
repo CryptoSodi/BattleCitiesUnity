@@ -11,7 +11,7 @@ namespace BattleCities.UI
         }
         bool IsTvScreenOpen
         {
-            get {var screen=mainFrame?mainFrame.Find("Pre-battle screens"):null;return IsPlayerProfileOpen||IsSettingsOpen||IsShopOpen||IsRankingOpen||IsOperationsOpen||(screen&&screen.gameObject.activeSelf);}
+            get {var screen=mainFrame?mainFrame.Find("Pre-battle screens"):null;return IsMatchmaking||IsPlayerProfileOpen||IsSettingsOpen||IsShopOpen||IsRankingOpen||IsOperationsOpen||(screen&&screen.gameObject.activeSelf);}
         }
         void EnsureShop()
         {

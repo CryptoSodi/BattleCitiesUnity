@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d90107fecf2252a41a234b5bc697b80d, type: 3}
+  m_Name: CopperFoundry
+  m_EditorClassIdentifier: Assembly-CSharp::BattleCities.CopperFoundryAssets
+  blueprint: {fileID: 4900000, guid: 40c05cf27032a644a920f9301db50851, type: 3}
+  wideBlueprint: {fileID: 4900000, guid: 94aceab1163d83d0a54c7f9f39964f1b, type: 3}
+  christmasBlueprint: {fileID: 4900000, guid: 1be241341aed40ecb5a1c10da46dfa0a, type: 3}
+  yule: {fileID: 2800000, guid: cbafe3caf746426788fb5a0d08332da8, type: 3}
+  village: {fileID: 4800000, guid: 68a05014cac44862934c0e4d200126c5, type: 3}
+  iceBlueprint: {fileID: 4900000, guid: 50072f937b0d84a4c8c5cd0c268d6dda, type: 3}
+  frost: {fileID: 4800000, guid: 9c9c3ac05668d7fa2d231225bfbb0253, type: 3}
+  frostSheet: {fileID: 2800000, guid: a974d0998ce70255463e2a5108524783, type: 3}
+  crystalRidge: {fileID: 2800000, guid: b4bf953579c6a0567b2773c66015f4bd, type: 3}
+  cityBlueprint: {fileID: 4900000, guid: 59424333697c28202e82845ca8295fa1, type: 3}
+  canal: {fileID: 4800000, guid: 68d72c6d635463943d2bbaeab497db72, type: 3}
+  piazza: {fileID: 2800000, guid: db2d4738bcca2c8253634df0ac113520, type: 3}
+  metroBlueprint: {fileID: 4900000, guid: 61fe95179d2a4fb1a91d825281548df7, type: 3}
+  metro: {fileID: 4800000, guid: de9f75aa688c44998b568a5c59988cb5, type: 3}
+  neonBlueprint: {fileID: 4900000, guid: beef6f63db1245e3b5461a24c6d95a52, type: 3}
+  neon: {fileID: 4800000, guid: 5d5bce05e28d483e94946c61d1b119cd, type: 3}
+  nightMarket: {fileID: 2800000, guid: 891da48ecd4d46be8592496db0e48a5b, type: 3}
+  crossTie: {fileID: 3067050530927976450, guid: c09a78095196fa0469a0e4915e01a3bd, type: 3}
+  plate: {fileID: -585081434788294580, guid: 13b318141af676e41ac34ed355057ab4, type: 3}
+  smelter: {fileID: -1344638383656181395, guid: 39d748cf33c160540a0ea9a6daf7592a, type: 3}
+  pourBay: {fileID: -8197944751739061221, guid: d0d2608aeb640ed489a954ad4a9f3e79, type: 3}
+  exhaust: {fileID: 4381465441968250000, guid: f782ab5badd6e3f43a3dd3e009c50c0a, type: 3}
+  enamel: {fileID: 4800000, guid: 228df8dd8ec7d2048a06280b013e1b02, type: 3}
+  playerIcon: {fileID: 4800000, guid: b9d1eba98d4240aa9ae07c7b18fae1a6, type: 3}
+  sheet: {fileID: 2800000, guid: 958e517afb074364e8bd1248edeb9296, type: 3}
+  wear: {fileID: 2800000, guid: 6199d0e1f93a4bedb8206ba28bb34fd8, type: 3}
+  hud: {fileID: 2800000, guid: 5a35efa6e88e43059e992cc00de746e1, type: 3}
+  eagle: {fileID: 2800000, guid: 5c21fc6c20cc5804d90c1ee7b339a1f1, type: 3}

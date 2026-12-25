@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "com.playsolana.psdk": "https://github.com/playsolana/PlaySolana.Unity-SDK.git",
+    "com.solana.unity_sdk": "https://github.com/CryptoSodi/Solana.Unity-SDK.git#dca18e8f6064b2907e02676aa52437be89686dd8",
     "com.unity.ai.assistant": "2.19.0-pre.2",
     "com.unity.ai.navigation": "2.0.14",
     "com.unity.cloud.gltfast": "6.20.0",

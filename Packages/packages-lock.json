@@ -10,6 +10,16 @@
       },
       "hash": "d42fcd5b038ff12ded039ad6c21c26926bc6853b"
     },
+    "com.solana.unity_sdk": {
+      "version": "https://github.com/CryptoSodi/Solana.Unity-SDK.git#dca18e8f6064b2907e02676aa52437be89686dd8",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.unity.nuget.newtonsoft-json": "3.0.2",
+        "com.unity.textmeshpro": "3.0.6"
+      },
+      "hash": "dca18e8f6064b2907e02676aa52437be89686dd8"
+    },
     "com.unity.2d.sprite": {
       "version": "1.0.0",
       "depth": 1,

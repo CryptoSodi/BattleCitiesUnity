@@ -122,8 +122,11 @@ namespace BattleCities.Editor
                 var sim=new BattleSimulation(Empty());sim.Terrain.Clear();var player=sim.Player;player.X=224;player.Y=158;sim.Freeze=999;
                 sim.AddRegion("brick",256,0,64,128);sim.AddRegion("brick",256,192,64,128);
                 for(int i=0;i<121;i++)sim.Step(default);
-                float before=player.X;sim.Step(new Command{Move=Facing.Right});
-                check(player.X>before,"small movement inset prevents invisible corner snag while visuals remain full size");
+                float beforeX=player.X,beforeY=player.Y;sim.Step(new Command{Move=Facing.Right});
+                check(player.X==beforeX&&player.Y>beforeY&&Math.Abs(player.Y-160)<.01f&&Math.Abs(player.MovementBounds.W-64)<.01f,
+                    "full-size tank aligns with the nearby one-tile opening");
+                sim.Step(new Command{Move=Facing.Right});
+                check(player.X>beforeX&&Math.Abs(player.Y-160)<.01f,"aligned full-size tank advances into the opening");
             }
             {
                 var sim=new BattleSimulation(Empty());sim.Terrain.Clear();var player=sim.Player;player.X=224;player.Y=160;sim.Freeze=999;

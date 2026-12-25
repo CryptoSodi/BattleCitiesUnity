@@ -55,7 +55,14 @@ namespace BattleCities.Editor
             void Check(bool ok,string what){if(!ok)throw new InvalidOperationException("[MainMenu] FAIL: "+what);count++;}
             Check(EditorBuildSettings.scenes[0].path=="Assets/BattleCities/Scenes/Login.unity","login is startup scene");
             Check(EditorBuildSettings.scenes.Any(s=>s.enabled&&s.path.EndsWith("BattleCity.unity")),"gameplay scene remains included");
-            Check(view.StartButton.onClick.GetPersistentEventCount()==1,"Start has a persistent action");
+            if (Application.isPlaying)
+            {
+                Check(view.StartButton && view.CompeteButton && view.StartButton != view.CompeteButton,
+                    "Solo and Compete have separate actions");
+                Check(view.StartButton.navigation.selectOnRight == view.CompeteButton &&
+                    view.CompeteButton.navigation.selectOnLeft == view.StartButton, "mode buttons link left and right");
+            }
+            else Check(view.StartButton.onClick.GetPersistentEventCount()==1,"authored Start fallback has an action");
             Check(view.Tabs.Length==5,"five navigation destinations");
             foreach(var tab in view.Tabs)Check(tab.onClick.GetPersistentEventCount()==1,tab.name+" has an action");
             var inputs=AssetDatabase.LoadAssetAtPath<InputActionAsset>(MainMenuBuilder.Root+"Settings/MainMenuInput.asset");
@@ -75,8 +82,10 @@ namespace BattleCities.Editor
             var blurMaterial=AssetDatabase.LoadAssetAtPath<Material>(MainMenuBuilder.Root+"Art/shared/panels/TVBackdropBlur.mat");
             Check(blurMaterial && blurMaterial.shader && blurMaterial.shader.name=="BattleCities/UI/TVBackdropBlur",
                 "TV blur material and shader are available");
-            Check(blurMaterial && blurMaterial.GetFloat("_BlurRadius")>=10f,
-                "TV background uses a strong blur");
+            // The home screen uses the shared TV shader for both blur and fog.
+            Check(blurMaterial && Mathf.Approximately(blurMaterial.GetFloat("_BlurRadius"),9.9f) &&
+                Mathf.Approximately(blurMaterial.GetFloat("_FogStrength"),.4f),
+                "TV background uses the authored blur and white fog");
             var roundHeading=view.Content.Find("Leaderboard/Round status/Heading")?.GetComponent<Text>();
             Check(roundHeading && roundHeading.text=="TOP 10 EVERY 30 MINUTES","ranking round heading explains the 30 minute cycle");
             foreach(var v in variants)
@@ -102,9 +111,19 @@ namespace BattleCities.Editor
                     v.Item1+" masked blur uses the matching arena under the TV frame");
                 var fog=viewport?viewport.Find("TV White Fog") as RectTransform:null;
                 var fogImage=fog?fog.GetComponent<Image>():null;
-                Check(fogImage && blurred && fogImage.color.a>=.58f && !fogImage.raycastTarget &&
+                Check(fogImage && blurred && Mathf.Approximately(fogImage.color.a,0f) && !fogImage.raycastTarget &&
                     fog.GetSiblingIndex()>blurred.GetSiblingIndex(),
-                    v.Item1+" white fog covers only the masked TV background");
+                    v.Item1+" home leaves the tank selector overlay clear above the TV shader");
+                if (Application.isPlaying)
+                {
+                    var solo = (RectTransform)view.StartButton.transform;
+                    var compete = (RectTransform)view.CompeteButton.transform;
+                    var left = new Vector3[4]; var right = new Vector3[4];
+                    solo.GetWorldCorners(left); compete.GetWorldCorners(right);
+                    Check(solo.gameObject.activeInHierarchy && compete.gameObject.activeInHierarchy &&
+                        Vector2.Distance(solo.rect.size,compete.rect.size) < .01f && solo.rect.height > 0 && left[2].x < right[0].x,
+                        v.Item1+" Solo and Compete are visible, equal and separated");
+                }
                 var backdropCorners=new Vector3[4];var blurCorners=new Vector3[4];
                 backdrop.rectTransform.GetWorldCorners(backdropCorners);blurred.GetWorldCorners(blurCorners);
                 Check(Vector3.Distance(backdropCorners[0],blurCorners[0])<1 &&

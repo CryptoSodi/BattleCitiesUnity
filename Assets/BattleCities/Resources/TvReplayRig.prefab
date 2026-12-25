@@ -58,12 +58,12 @@ MonoBehaviour:
     DirectDamage: 8
     SplashDamage: 2
   selectedTankShootingSettings: {fileID: 0}
-  SpeedEnemyModel: {fileID: -8373590566324376937, guid: b7798276c5162584aa0ae37a9f11882b, type: 3}
+  SpeedEnemyModel: {fileID: 8771091787928289351, guid: b7798276c5162584aa0ae37a9f11882b, type: 3}
   TankModels:
-  - {fileID: -8373590566324376937, guid: 0e8cdc8cc141ace46bc000bf66f9aa1e, type: 3}
-  - {fileID: -8373590566324376937, guid: 1d1a0d44c89b2604c989094fdd9a842a, type: 3}
-  - {fileID: -8373590566324376937, guid: 981a449269f84174792ed717d3785ed8, type: 3}
-  - {fileID: -8373590566324376937, guid: a2476163ca1fe87428f3f162168f8369, type: 3}
+  - {fileID: 8771091787928289351, guid: 0e8cdc8cc141ace46bc000bf66f9aa1e, type: 3}
+  - {fileID: 8771091787928289351, guid: 1d1a0d44c89b2604c989094fdd9a842a, type: 3}
+  - {fileID: 8771091787928289351, guid: 981a449269f84174792ed717d3785ed8, type: 3}
+  - {fileID: 8771091787928289351, guid: a2476163ca1fe87428f3f162168f8369, type: 3}
   BrickModel: {fileID: -2667912376685509374, guid: 5d7cf6eaa0800444ca5f9115aed760c9, type: 3}
   SteelModel: {fileID: 4016983517406289889, guid: bfc0314c099f066498c8962ce97cd5bf, type: 3}
   BushModel: {fileID: 3420633815697973274, guid: 5cd97f0d806aee243882070473f266c6, type: 3}

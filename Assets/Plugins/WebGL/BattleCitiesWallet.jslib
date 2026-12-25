@@ -1,4 +1,24 @@
 mergeInto(LibraryManager.library, {
+  BattleCitiesSetCherryChatHomeVisible: function (visible) {
+    window.BattleCitiesCherry?.chat?.setHomeVisible(!!visible);
+  },
+  BattleCitiesIsInsideCherry: function () {
+    return window.BattleCitiesCherry?.insideCherry ? 1 : 0;
+  },
+  BattleCitiesStartCherry: function (targetPtr, callbackPtr, attemptPtr) {
+    const target=UTF8ToString(targetPtr),callback=UTF8ToString(callbackPtr),id=UTF8ToString(attemptPtr);
+    if (window.__battleCitiesWalletAttempt) window.__battleCitiesWalletAttempt.cancel();
+    let cancelled=false;
+    window.__battleCitiesWalletAttempt={id,cancel:()=>{cancelled=true;}};
+    (async()=>{
+      const player=await window.BattleCitiesCherry?.sessionReady;
+      if(cancelled)return;
+      delete window.__battleCitiesWalletAttempt;
+      SendMessage(target,callback,JSON.stringify(player
+        ? {attemptId:id,ok:true,player}
+        : {attemptId:id,ok:false,error:'Cherry sign-in is unavailable. Please reopen the game.'}));
+    })();
+  },
   BattleCitiesApiRequest: function (targetPtr, callbackPtr, idPtr, urlPtr, methodPtr, payloadPtr, timeout) {
     const target = UTF8ToString(targetPtr), callback = UTF8ToString(callbackPtr), id = UTF8ToString(idPtr);
     const url = new URL(UTF8ToString(urlPtr));
@@ -14,11 +34,19 @@ mergeInto(LibraryManager.library, {
     (async () => {
       let result;
       try {
+        const cherry = window.BattleCitiesCherry;
+        if (cherry?.insideCherry) {
+          if (url.origin !== 'https://api.battlecities.com') throw new Error('Unexpected Cherry API origin.');
+          if (!await cherry.sessionReady || !cherry.sessionToken) throw new Error('Cherry sign-in is unavailable. Please reopen the game.');
+          options.credentials = 'omit';
+          options.headers.Authorization = 'Bearer ' + cherry.sessionToken;
+        }
         const response = await fetch(url.toString(), options);
         const body = await response.json();
         result = { id, status: response.status, body, error: response.ok ? null : body.error || 'API request failed.' };
       } catch (e) {
-        result = { id, status: 0, body: null, error: e.name === 'AbortError' ? 'The API request timed out.' : 'Cannot reach the Battle Cities API.' };
+        result = { id, status: 0, body: null, error: e.name === 'AbortError' ? 'The API request timed out.'
+          : e.message === 'Cherry sign-in is unavailable. Please reopen the game.' ? e.message : 'Cannot reach the Battle Cities API.' };
       } finally { clearTimeout(timer); }
       SendMessage(target, callback, JSON.stringify(result));
     })();
@@ -26,6 +54,31 @@ mergeInto(LibraryManager.library, {
   BattleCitiesCancelWallet: function (attemptIdPtr) {
     const attempt = window.__battleCitiesWalletAttempt;
     if (attempt && attempt.id === UTF8ToString(attemptIdPtr)) attempt.cancel();
+  },
+  BattleCitiesHasPhantomCallback: function () {
+    return window.BattleCitiesPhantom && window.BattleCitiesPhantom.hasCallback() ? 1 : 0;
+  },
+  BattleCitiesDisconnectPhantom: function () {
+    if (window.BattleCitiesPhantom) void window.BattleCitiesPhantom.disconnect().catch(() => {});
+  },
+  BattleCitiesIsPhantomConnected: function (walletPtr) {
+    const wallet = UTF8ToString(walletPtr);
+    try {
+      const bridge = window.BattleCitiesPhantom;
+      if (bridge && typeof bridge.ready === 'function') return bridge.ready(wallet) ? 1 : 0;
+      const provider = window.phantom?.solana || window.solana;
+      return provider?.isPhantom && provider.isConnected !== false &&
+        provider.publicKey?.toString() === wallet ? 1 : 0;
+    } catch { return 0; }
+  },
+  BattleCitiesRestorePhantom: function (targetPtr, callbackPtr, attemptPtr, walletPtr, networkPtr) {
+    const target=UTF8ToString(targetPtr), callback=UTF8ToString(callbackPtr), attemptId=UTF8ToString(attemptPtr);
+    const wallet=UTF8ToString(walletPtr), network=UTF8ToString(networkPtr);
+    (async () => {
+      let ok=false;
+      try { ok=!!(window.BattleCitiesPhantom && await window.BattleCitiesPhantom.restore(wallet, network)); } catch { }
+      SendMessage(target,callback,JSON.stringify({attemptId,ok,wallet}));
+    })();
   },
   BattleCitiesConnectWallet: function (gameObjectNamePtr, callbackMethodPtr, baseUrlPtr, attemptIdPtr) {
     const gameObjectName = UTF8ToString(gameObjectNamePtr);
@@ -45,6 +98,7 @@ mergeInto(LibraryManager.library, {
     const disconnected = () => finish({ ok: false, error: 'The wallet disconnected. Please try again.' });
     const cleanup = () => {
       finished = true;
+      if (window.BattleCitiesPhantom) window.BattleCitiesPhantom.cancelChoice();
       clearTimeout(overallTimer);
       controllers.forEach(controller => controller.abort());
       if (provider && provider.removeListener) {
@@ -79,9 +133,16 @@ mergeInto(LibraryManager.library, {
 
     (async () => {
       try {
-        provider = (window.phantom && window.phantom.solana) || window.solana;
-        if (!provider || !provider.isPhantom) throw new Error('Install Phantom wallet to connect.');
-        const connected = await provider.connect();
+        let connected;
+        if (window.BattleCitiesPhantom) {
+          const network=apiUrl.hostname === 'test.battlecities.com' ? 'devnet' : 'mainnet';
+          provider=await window.BattleCitiesPhantom.connect(network);
+          connected={publicKey:provider.publicKey};
+        } else {
+          provider = (window.phantom && window.phantom.solana) || window.solana;
+          if (!provider || !provider.isPhantom) throw new Error('Install Phantom wallet to connect.');
+          connected = await provider.connect();
+        }
         ensureActive();
         walletAddress = connected.publicKey.toString();
         if (provider.on) {

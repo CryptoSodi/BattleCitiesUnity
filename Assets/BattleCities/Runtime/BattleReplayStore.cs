@@ -12,13 +12,15 @@ namespace BattleCities
     {
         public BattleReplay replay;
         public string apiUrl, ownerId, sessionId, replayId, matchId, uploadStatus="Local recording", verificationStatus="unverified";
-        public string ownerProvider;
+        public string ownerProvider, rankedLabel, competitiveStatus;
         public int uploadAttempts;
         public long retryAfterUtcTicks;
-        public bool uploadStopped;
+        public bool uploadStopped, rankedStart, rankedComplete;
+        [JsonIgnore] public string fuelRequestId, previousSessionId;
+        [JsonIgnore] public bool NeedsRankedStatus=>rankedStart&&!rankedComplete&&NeedsMatchSubmission&&!string.IsNullOrEmpty(matchId);
         [JsonIgnore] public bool NeedsMatchSubmission=>replay!=null&&replay.mode=="single"&&replay.completion=="completed"&&!replay.debugUsed;
         [JsonIgnore] public bool HasPendingUpload=>replay!=null&&!string.IsNullOrEmpty(sessionId)&&!string.IsNullOrEmpty(ownerId)&&
-            (string.IsNullOrEmpty(replayId)||(NeedsMatchSubmission&&string.IsNullOrEmpty(matchId)));
+            (NeedsRankedStatus||string.IsNullOrEmpty(replayId)||(NeedsMatchSubmission&&string.IsNullOrEmpty(matchId)));
     }
     public static class BattleReplayStore
     {

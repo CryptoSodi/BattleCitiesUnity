@@ -28,10 +28,11 @@ namespace BattleCities.Editor
             foreach(var type in new[]{BattleTerrain.Water,BattleTerrain.Lava,BattleTerrain.MuddyWater})
             {
                 var s=Ready();s.AddRegion(type,320,192,128,128);
+                int beforeContact=s.Player.Health;
                 Steps(s,60,Facing.Right);
                 Check(s.Player.X<=288.001f,type+" blocks a tank at the shore");
                 Check(s.Terrain.All(w=>w.Solid&&!w.StopsBullet),type+" allows shots over its surface");
-                Check(s.Player.Health==5,type+" does not damage a tank");
+                Check(s.Player.Health==beforeContact,type+" does not damage a tank");
                 var target=new TankState{Id=9001,X=496,Y=256,Health=3,FireDelay=999};s.Tanks.Add(target);
                 s.Player.Aim=Facing.Right;s.Fire(s.Player);Steps(s,30);
                 Check(target.Health==2,type+" bullet reaches a target across the basin");

@@ -77,7 +77,7 @@ namespace BattleCities.LevelEditor
             float aspect = PreviewTexture ? (float)PreviewTexture.width / PreviewTexture.height : 1;
             PreviewCamera.transform.position = new Vector3(WidthTiles * .5f, 35, -HeightTiles * .5f);
             PreviewCamera.transform.rotation = Quaternion.Euler(90, 0, 0);
-            PreviewCamera.orthographicSize = Mathf.Max(HeightTiles, WidthTiles / aspect) * .5f + .7f;
+            PreviewCamera.orthographicSize = Mathf.Max(HeightTiles, WidthTiles / aspect) * .5f + (FoundryDeck ? 1.08f : .7f);
         }
         public void Select(LevelElement element)
         {
@@ -145,7 +145,9 @@ namespace BattleCities.LevelEditor
             if (TrackUndo) Selection.activeGameObject = gameObject;
 #endif
             RefreshSelection();
-            Status("Paint " + LevelEditorCatalog.DisplayLabel(Brush) + ". Drag on the map; right-click erases.");
+            if (BrushKind == LevelElementKind.Foundry && Brush != FoundryBrushes.Brick)
+                Status(LevelEditorCatalog.DisplayLabel(Brush) + " / Click the upper-left cell to place. Right-click to erase the whole piece.");
+            else Status("Paint " + LevelEditorCatalog.DisplayLabel(Brush) + ". Drag on the map; right-click erases.");
         }
         public void CycleSnap() { SetTileSize(Snap == 64 ? 32 : Snap == 32 ? 16 : 64); }
         public void UndoEdit()
@@ -260,10 +262,17 @@ namespace BattleCities.LevelEditor
             bool removing = erase || Tool == "Erase";
             if (!removing && !LevelEditorCatalog.Allows(BrushKind, Brush)) { Status("Choose an element used by the campaign maps."); return; }
             float w = grid, h = grid;
+            if (!removing && BrushKind == LevelElementKind.Foundry)
+            {
+                var size = FoundryBrushes.Size(Brush,grid);
+                w = size.x; h = size.y;
+                if (x < 0 || y < 0 || x+w > WidthTiles*64 || y+h > HeightTiles*64)
+                { Status(LevelEditorCatalog.DisplayLabel(Brush) + " needs " + w + " x " + h + " units from this corner."); return; }
+            }
             EnvironmentPiece prefab = null;
             if (BrushKind == LevelElementKind.Prop)
             {
-                var palette = Resources.Load<EnvironmentPalette>("EnvironmentPalette");
+                var palette = RemoteGameArt.Load<EnvironmentPalette>("EnvironmentPalette");
                 prefab = palette ? palette.Prefabs.FirstOrDefault(p => p && p.Key == Brush) : null;
                 if (!removing && !prefab) { Status("Missing prop: " + Brush); return; }
                 if (prefab) { w = prefab.FootprintWidth; h = prefab.FootprintHeight; }
@@ -275,13 +284,22 @@ namespace BattleCities.LevelEditor
             if (removing)
             {
                 var hit = At(x + grid * .5f, y + grid * .5f);
-                if (hit) { if (hit.Kind == LevelElementKind.Terrain || hit.Kind == LevelElementKind.Ground) Cut(hit, new Box(x, y, grid, grid)); else Remove(hit); }
+                if (hit) { if (hit.Kind == LevelElementKind.Terrain || hit.Kind == LevelElementKind.Ground || (hit.Kind == LevelElementKind.Foundry && hit.Tile == FoundryBrushes.Brick)) Cut(hit, new Box(x, y, grid, grid)); else Remove(hit); }
             }
             else
             {
                 if (BrushKind == LevelElementKind.Base || BrushKind == LevelElementKind.PlayerSpawn)
                     foreach (var e in Elements.Where(e => e.Kind == BrushKind)) Remove(e);
-                if (BrushKind == LevelElementKind.Terrain || BrushKind == LevelElementKind.Ground)
+                if (BrushKind == LevelElementKind.Terrain || BrushKind == LevelElementKind.Foundry)
+                {
+                    var hits = Elements.Where(e => FoundryBrushes.TerrainLayer(e) && e.Bounds.Overlaps(box)).ToArray();
+                    // Never cut a furnace or move it by accidentally dragging the paint stroke.
+                    if (hits.Any(FoundryBrushes.FixedPiece)) { Status("Erase or move the existing Foundry piece first."); return; }
+                    if (BrushKind == LevelElementKind.Foundry && Elements.Any(e => e.Kind == LevelElementKind.Base && e.Bounds.Overlaps(box)))
+                    { Status("Keep the base clear."); return; }
+                    foreach (var e in hits) Cut(e, box);
+                }
+                else if (BrushKind == LevelElementKind.Ground)
                     foreach (var e in Elements.Where(e => e.Kind == BrushKind && e.Bounds.Overlaps(box))) Cut(e, box);
                 else if (Elements.Any(e => e.Kind == BrushKind && e.Bounds.Overlaps(box))) return;
                 var added = Create(BrushKind, Brush, x, y, w, h); if (prefab) added.PropRole = prefab.Role;
@@ -312,6 +330,8 @@ namespace BattleCities.LevelEditor
             foreach (var region in (map.terrain?.regions ?? Array.Empty<Region>()).Concat(map.ground?.regions ?? Array.Empty<Region>()))
                 if (region == null || string.IsNullOrEmpty(region.type) || float.IsNaN(region.x + region.y + region.width + region.height) || float.IsInfinity(region.x + region.y + region.width + region.height) || region.width <= 0 || region.height <= 0 || region.width > 2560 || region.height > 2560) throw new ArgumentException("Map has an invalid region.");
             var metadata = JObject.Parse(json)["editor"];
+            var claimed = new HashSet<int>();
+            var foundry = FoundryLayout.Read(metadata?["foundry"],map,claimed);
             bool authored = (int?)metadata?["version"] >= 1;
 #if UNITY_EDITOR
             int undo = -1;
@@ -321,8 +341,13 @@ namespace BattleCities.LevelEditor
             ImportedJson = json; WidthTiles = map.field?.widthTiles ?? 13; HeightTiles = map.field?.heightTiles ?? 13;
             if (metadata != null) { LevelName = (string)metadata["name"] ?? LevelName; PreviewStage = (int?)metadata["previewStage"] ?? PreviewStage; }
             Enemies = map.spawn?.enemy?.list ?? Enumerable.Range(0, 20).Select(_ => new EnemySpec()).ToArray();
+            int index = 0;
             foreach (var r in map.terrain?.regions ?? Array.Empty<Region>())
-            { var e = Create(LevelElementKind.Terrain, BattleTerrain.Normalize(r.type), r.x, r.y, r.width, r.height); e.OverrideDamage = r.damage != null; e.Damage = r.damage?.Copy() ?? new MapDamage(); }
+            {
+                if (claimed.Contains(index++)) continue;
+                var e = Create(LevelElementKind.Terrain, BattleTerrain.Normalize(r.type), r.x, r.y, r.width, r.height);
+                e.OverrideDamage = r.damage != null; e.Damage = r.damage?.Copy() ?? new MapDamage();
+            }
             foreach (var r in map.ground?.regions ?? Array.Empty<Region>()) Create(LevelElementKind.Ground, r.type, r.x, r.y, r.width, r.height);
             foreach (var p in map.objects ?? Array.Empty<MapObjectData>())
             { var e = Create(LevelElementKind.Prop, p.type, p.x, p.y, p.width, p.height); e.PropRole = p.role; e.Rotation = p.rotation; e.BridgeSurface = p.bridge; e.OverrideDamage = p.damage != null; e.Damage = p.damage?.Copy() ?? (e.IsBuilding ? BattleBuildings.DefaultDamage() : new MapDamage()); e.OverrideBuildingLighting = p.building != null; e.BuildingLighting = p.building?.Copy() ?? new MapBuildingSettings(); }
@@ -333,6 +358,7 @@ namespace BattleCities.LevelEditor
             var spawns = map.spawn?.enemy?.locations;
             foreach (var p in authored ? spawns ?? Array.Empty<Point>() : spawns == null || spawns.Length == 0 ? new[] { new Point { x = WidthTiles * 32 - 32, y = 0 }, new Point { x = WidthTiles * 64 - 64, y = 0 }, new Point() } : spawns) Create(LevelElementKind.EnemySpawn, "enemy", p.x, p.y, 64, 64);
             if (!authored || map.@base != null) Create(LevelElementKind.Base, "base", map.@base?.x ?? WidthTiles * 32 - 64, map.@base?.y ?? HeightTiles * 64 - 96, 128, 96);
+            RestoreFoundry(foundry);
             ImportElementNotes(metadata);
             foreach (var e in Elements) RefreshVisual(e);
             Selected = null; FrameMap(); Dirty();
@@ -347,7 +373,9 @@ namespace BattleCities.LevelEditor
             Point Point(LevelElement e) => new Point { x = e.X, y = e.Y };
             var b = elements.FirstOrDefault(e => e.Kind == LevelElementKind.Base);
             return new MapData { field = new FieldData { widthTiles = WidthTiles, heightTiles = HeightTiles },
-                terrain = new Core.TerrainData { regions = elements.Where(e => e.Kind == LevelElementKind.Terrain).Select(Region).ToArray() },
+                terrain = new Core.TerrainData { regions = elements.Where(e => e.Kind == LevelElementKind.Terrain)
+                    .Concat(elements.Where(e => e.Kind == LevelElementKind.Foundry && e.Tile != FoundryBrushes.Vent))
+                    .Select(FoundryBrushes.RegionFor).ToArray() },
                 ground = new GroundData { regions = elements.Where(e => e.Kind == LevelElementKind.Ground).Select(Region).ToArray() },
                 objects = elements.Where(e => e.Kind == LevelElementKind.Prop).Select(e => new MapObjectData { type = e.Tile, role = e.PropRole, bridge = e.BridgeSurface, x = e.X, y = e.Y, width = e.Size.x, height = e.Size.y, rotation = e.Rotation, damage = e.ExportDamage(), building = e.ExportBuilding() }).ToArray(),
                 lights = elements.Where(e => e.Kind == LevelElementKind.Light).Select(e => new MapLightData { x = e.X + e.Size.x * .5f, y = e.Y + e.Size.y * .5f, height = e.LightHeight, r = e.LightColor.r, g = e.LightColor.g, b = e.LightColor.b, range = e.LightRange, intensity = e.LightIntensity }).ToArray(),
@@ -362,6 +390,7 @@ namespace BattleCities.LevelEditor
             if (Export().@base == null) json["base"] = null;
             var metadata = json["editor"] as JObject ?? new JObject();
             metadata["name"]=LevelName; metadata["previewStage"]=PreviewStage; metadata["version"]=1; metadata["elements"]=ExportElementNotes();
+            WriteFoundry(metadata);
             json["editor"] = metadata;
             return json.ToString(Formatting.Indented);
         }
@@ -373,7 +402,7 @@ namespace BattleCities.LevelEditor
             if (!elements.Any(e => e.Kind == LevelElementKind.EnemySpawn)) errors.Add("Place at least one enemy spawn.");
             if (elements.Count(e => e.Kind == LevelElementKind.Base) != 1) errors.Add("Place exactly one base.");
             if (Enemies == null || Enemies.Length == 0 || Enemies.Any(e => e == null || !new[] { "a", "b", "c", "d" }.Contains(e.tier))) errors.Add("Enemy roster needs valid a/b/c/d entries.");
-            var palette = Resources.Load<EnvironmentPalette>("EnvironmentPalette"); var props = palette ? palette.Lookup() : new Dictionary<string, EnvironmentPiece>();
+            var palette = RemoteGameArt.Load<EnvironmentPalette>("EnvironmentPalette"); var props = palette ? palette.Lookup() : new Dictionary<string, EnvironmentPiece>();
             foreach (var e in elements)
             {
                 var b = e.Bounds;
@@ -389,6 +418,7 @@ namespace BattleCities.LevelEditor
                     float.IsNaN(e.BuildingLighting.lightRange) || e.BuildingLighting.lightRange < .1f || e.BuildingLighting.lightRange > 8))
                     errors.Add(e.name + " needs a building light intensity from 0 to 8 and range from 0.1 to 8.");
             }
+            ValidateFoundry(elements,errors);
             var surfaces = elements.Where(e => e.Kind == LevelElementKind.Terrain && BattleTerrain.IsSurface(e.Tile)).ToArray();
             for (int i = 0; i < surfaces.Length; i++) for (int j = i + 1; j < surfaces.Length; j++) if (surfaces[i].Tile != surfaces[j].Tile && surfaces[i].Bounds.Overlaps(surfaces[j].Bounds)) errors.Add("Different terrain surfaces overlap.");
             if (errors.Count == 0)
@@ -418,7 +448,7 @@ namespace BattleCities.LevelEditor
             GameObject model = e.Kind == LevelElementKind.PlayerSpawn || e.Kind == LevelElementKind.EnemySpawn ? TankModel : e.Kind == LevelElementKind.Base ? EagleModel : null;
             if (e.Kind == LevelElementKind.Prop)
             {
-                var palette = Resources.Load<EnvironmentPalette>("EnvironmentPalette"); var prefab = palette ? palette.Prefabs.FirstOrDefault(p => p && p.Key == e.Tile) : null;
+                var palette = RemoteGameArt.Load<EnvironmentPalette>("EnvironmentPalette"); var prefab = palette ? palette.Prefabs.FirstOrDefault(p => p && p.Key == e.Tile) : null;
                 if (prefab)
                 {
                     var obj = Instantiate(prefab.gameObject, root.transform); obj.transform.localPosition = Vector3.zero; obj.transform.localRotation = Quaternion.Euler(0, e.Rotation, 0);
@@ -460,7 +490,7 @@ namespace BattleCities.LevelEditor
             }
             foreach (var collider in root.GetComponentsInChildren<Collider>()) DestroyImmediate(collider);
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
-                renderer.sharedMaterials = renderer.sharedMaterials.Select(m => m ? Resources.Load<Material>("RuntimeShaders/Terrain/" + m.name) ?? m : material).ToArray();
+                renderer.sharedMaterials = renderer.sharedMaterials.Select(m => m ? RemoteGameArt.Load<Material>("RuntimeShaders/Terrain/" + m.name) ?? m : material).ToArray();
 #endif
         }
     }

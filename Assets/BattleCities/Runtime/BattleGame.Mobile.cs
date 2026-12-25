@@ -9,21 +9,33 @@ namespace BattleCities
     {
         private BattleTouchControls touchControls;
         internal bool HasTouchControls => touchControls;
-        internal bool TouchActionsAvailable => !IsReplaying && Simulation != null && Simulation.CanAcceptPlayerFire && !paused &&
-            !consumePending && !showDebug && !TouchLobbyVisible && (!IsOnline || Simulation.MatchStarted);
+        internal bool TouchActionsAvailable => !BlockCombat && Simulation != null && Simulation.CanAcceptPlayerFire && !paused &&
+            (!consumePending||IsOnline) && !showDebug && !TouchLobbyVisible && (!IsOnline || Simulation.MatchStarted);
         internal bool TouchLobbyVisible => Multiplayer.BattleSession.Instance && Multiplayer.BattleSession.Instance.Lobby.Visible;
         internal float TouchChargeProgress => primaryCharge.Progress;
         internal bool TouchConsumePending => consumePending;
         internal string TouchSlotType(int slot) => economy ? economy.SlotType(slot) : null;
         internal int TouchSlotCount(int slot) => economy ? economy.SlotCount(slot) : 0;
-        internal bool TouchSlotAvailable(int slot) => TouchActionsAvailable && !IsOnline && economy &&
+        internal bool TouchSlotAvailable(int slot) => TouchActionsAvailable && !consumePending && economy &&
             economy.Authenticated && economy.SlotCount(slot) > 0;
+        internal bool TouchOwnsSpecial(Core.SecondaryAttack ability) => BattleSpecialAbilities.Valid(ability) &&
+            System.Array.IndexOf(AvailableSpecials ?? System.Array.Empty<Core.SecondaryAttack>(),ability)>=0;
+        internal bool TouchSpecialAvailable(Core.SecondaryAttack ability) => TouchActionsAvailable && !IsReplaying &&
+            !secondaryQueued && TouchOwnsSpecial(ability) && Simulation.SecondaryCooldown<=0 &&
+            Simulation.SecondaryCountFor(ability)<Simulation.SecondaryLimitFor(ability);
+        internal void DeployTouchSpecial(Core.SecondaryAttack ability)
+        {
+            if(!TouchSpecialAvailable(ability))return;
+            if(IsOnline)onlineSecondary=ability;else Simulation.EquippedSecondary=ability;
+            secondaryQueued=true;
+        }
 
         private void ConfigureTouchBindings()
         {
             BattleTouchDevice.Register();
             string[] directions = { "up", "right", "down", "left" };
             for (int i = 0; i < moveKeys.Length; i++) moveKeys[i].AddBinding("<BattleTouchDevice>/move/" + directions[i]);
+            for (int i = 0; i < aimKeys.Length; i++) aimKeys[i].AddBinding("<BattleTouchDevice>/aim/" + directions[i]);
             fire.AddBinding("<BattleTouchDevice>/fire");
             secondaryFire.AddBinding("<BattleTouchDevice>/special");
             secondarySelect.AddBinding("<BattleTouchDevice>/switchSpecial");
@@ -32,13 +44,14 @@ namespace BattleCities
 
         private void CreateTouchControls()
         {
-            if (RuntimePlatformInfo.Current != GameRuntimePlatform.Android || touchControls) return;
+            if (!RuntimePlatformInfo.UsesTouchGameplay || touchControls || tvReplay) return;
             touchControls = gameObject.AddComponent<BattleTouchControls>();
             touchControls.Initialize(this);
         }
 
         internal void CancelTouchGameplay()
         {
+            specialGesture.Reset();
             if (touchControls) touchControls.CancelInput();
             ResetPrimaryFire();
             secondaryQueued = false;
@@ -47,7 +60,6 @@ namespace BattleCities
         private void OnApplicationPause(bool suspended)
         {
             if (!suspended) return;
-            if (!IsOnline) paused = true;
             CancelTouchGameplay();
         }
 
