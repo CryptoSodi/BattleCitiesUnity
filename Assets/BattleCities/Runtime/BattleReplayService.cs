@@ -228,7 +228,8 @@ namespace BattleCities
                     }
                     else {UploadFailure(archive,status,failure,"Replay upload failed");yield break;}
                 }
-                if(string.IsNullOrEmpty(archive.matchId)&&archive.NeedsMatchSubmission)
+                bool submitting=string.IsNullOrEmpty(archive.matchId)&&archive.NeedsMatchSubmission;
+                if(submitting)
                 {
                     var r=archive.replay;var body=new JObject { ["mode"]="single",["levelNumber"]=r.levelNumber,["score"]=r.claimedResult.score,["won"]=r.claimedResult.won,["replayId"]=archive.replayId };
                     JObject response=null;
@@ -237,11 +238,20 @@ namespace BattleCities
                     {
                         archive.matchId=(string)response["result"]["id"];
                         archive.uploadStatus="Score submitted; "+((string)response["result"]["validationStatus"]??"awaiting review");
-                        Persist(archive);ResultsChanged?.Invoke();
+                        Persist(archive);
+                        // Ranked standings change on server verification, not submission.
+                        if(!archive.rankedStart)ResultsChanged?.Invoke();
                     }
                     else UploadFailure(archive,status,failure,"Score submission failed");
                 }
-                if(archive.NeedsRankedStatus)yield return RankedStatus(api,archive);
+                if(archive.NeedsRankedStatus)
+                {
+                    bool wasListed=Listed(archive.competitiveStatus);
+                    yield return RankedStatus(api,archive,submitting);
+                    // The first status can already be approved. Prize processing may take longer.
+                    bool settled=archive.rankedComplete&&archive.competitiveStatus=="accepted";
+                    if(settled||Listed(archive.competitiveStatus)!=wasListed)ResultsChanged?.Invoke();
+                }
                 if(!archive.HasPendingUpload){archive.uploadAttempts=0;archive.retryAfterUtcTicks=0;}
             }
             finally
@@ -250,20 +260,35 @@ namespace BattleCities
                 if(archive.rankedStart)RankedStatusChanged?.Invoke(archive);
             }
         }
-        private IEnumerator RankedStatus(MainMenuApiClient api,ReplayArchive archive)
+        private static bool Listed(string status)=>status=="awaiting_review"||status=="accepted";
+        private IEnumerator RankedStatus(MainMenuApiClient api,ReplayArchive archive,bool justSubmitted)
         {
-            JObject item=null;
-            yield return api.Request("GET","/api/replays/unity/status?id="+Uri.EscapeDataString(archive.replayId),null,
-                (code,json,error)=>{if(code==200&&string.IsNullOrEmpty(error)&&(bool?)json?["ok"]==true)item=json["item"] as JObject;});
-            if(item==null||Text(item["id"])!=archive.replayId||Text(item["sessionId"])!=archive.sessionId||
-                Text(item["matchId"])!=archive.matchId||(bool?)item["rankedStart"]!=true)
-            {archive.uploadStatus="Ranked status unavailable. Retrying.";yield break;}
-            archive.verificationStatus=Text(item["verificationStatus"])??"pending";
-            switch(Text(item["competitiveStatus"]))
+            string path="/api/replays/unity/status?id="+Uri.EscapeDataString(archive.replayId);
+            JObject item;
+            for(int delay=1;;delay*=2)
+            {
+                item=null;
+                yield return api.Request("GET",path,null,
+                    (code,json,error)=>{if(code==200&&string.IsNullOrEmpty(error)&&(bool?)json?["ok"]==true)item=json["item"] as JObject;});
+                if(item==null||Text(item["id"])!=archive.replayId||Text(item["sessionId"])!=archive.sessionId||
+                    Text(item["matchId"])!=archive.matchId||(bool?)item["rankedStart"]!=true||
+                    string.IsNullOrEmpty(Text(item["competitiveStatus"])))
+                {archive.uploadStatus="Ranked status unavailable. Retrying.";yield break;}
+                archive.verificationStatus=Text(item["verificationStatus"])??"pending";
+                archive.competitiveStatus=Text(item["competitiveStatus"]);
+                // Only a newly submitted, still pending match gets short status-only rechecks.
+                // Older matches, errors and slow verifications keep the normal recovery backoff.
+                if(!justSubmitted||archive.competitiveStatus!="pending"||delay>4)break;
+                archive.uploadStatus="Verifying ranked match";
+                yield return new WaitForSecondsRealtime(delay);
+            }
+            switch(archive.competitiveStatus)
             {
                 case "rejected":archive.rankedLabel="RANKED • REJECTED";archive.uploadStatus="Ranked match rejected";archive.rankedComplete=true;yield break;
                 case "held":archive.rankedLabel="RANKED • ON HOLD";archive.uploadStatus="Ranked match held for review";yield break;
-                case "awaiting_review":archive.rankedLabel="VERIFIED • IN REVIEW";archive.uploadStatus="Replay verified • awaiting review";yield break;
+                case "awaiting_review":
+                    archive.rankedLabel="VERIFIED • IN REVIEW";archive.uploadStatus="Replay verified • awaiting review";
+                    yield break;
                 case "accepted":break;
                 default:archive.uploadStatus="Verifying ranked match";yield break;
             }
@@ -276,7 +301,6 @@ namespace BattleCities
             {
                 if((int?)item["expiredDrops"]>0)archive.uploadStatus+=" • expired draws";
                 archive.rankedComplete=true;
-                ResultsChanged?.Invoke();
                 yield break;
             }
             // Status returns the same ticket or its existing claim after any disconnect.

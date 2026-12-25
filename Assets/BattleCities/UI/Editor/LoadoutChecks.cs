@@ -198,8 +198,25 @@ namespace BattleCities.Editor
                         launchBefore = launched;
                         proceed.onClick.Invoke();
                         yield return Wait(screen);
-                        Check(launched == launchBefore + 1 && screen.SelectedMode == mode && fixture.FuelDebits == 1,
-                            action.name + " launches once with the selected mode");
+                        Check(launched == launchBefore + 1 && screen.SelectedMode == mode && fixture.FuelDebits == (solo ? 1 : 0),
+                            action.name + " launches once, charging only Solo before matchmaking");
+                        if (!solo)
+                        {
+                            Check(fixture.FuelRequests == 0 && BattlePreparation.FuelRequestId == null, "no receipt created on queue entry");
+                            screen.Close(false);
+                            fixture.LoseNextFuelReply = true;
+                            var lost = screen.ConfirmMatchFuel();
+                            Check(screen.ConfirmMatchFuel() == lost, "only one in-flight room confirmation");
+                            yield return Wait(screen);
+                            Check(lost.IsCompleted && !lost.Result && fixture.FuelDebits == 1 &&
+                                BattlePreparation.FuelRequestId == null, "no deployment after a lost reply");
+                            var recovered = screen.ConfirmMatchFuel();
+                            yield return Wait(screen);
+                            Check(recovered.IsCompleted && recovered.Result && fixture.FuelDebits == 1 &&
+                                fixture.FuelRequests == 2 && fixture.FuelRequestIds[0] == fixture.FuelRequestIds[1] &&
+                                BattlePreparation.FuelRequestId == fixture.FuelRequestIds[0] &&
+                                fixture.Fuel == 7 - (BattlePreparation.TankTier + 1), "full room confirms the same receipt once");
+                        }
                         bool ranked = solo && !MainMenuApiClient.IsMagicBlock;
                         Check(fixture.RankedStage == ranked && fixture.RankedBuild == ranked &&
                             BattlePreparation.TakeRankedStart() == ranked, action.name + " only requests campaign ranking in Solo");
@@ -233,12 +250,13 @@ namespace BattleCities.Editor
                         var cancel = bar.Find("CANCEL").GetComponent<Button>();
                         Check(retry.isActiveAndEnabled && EventSystem.current.currentSelectedGameObject == retry.gameObject,
                             "failed connection offers Retry first");
-                        string receipt = BattlePreparation.FuelRequestId;
+                        Check(BattlePreparation.FuelRequestId == null && fixture.FuelRequests == 0,
+                            "a failed connection never charges Fuel");
                         retry.onClick.Invoke();
                         Check(attempts == 2 && session.MenuMatchmaking && !session.Lobby.Visible && menu.IsMatchmaking,
                             "retry keeps searching in the TV");
-                        Check(!string.IsNullOrEmpty(receipt) && BattlePreparation.FuelRequestId == receipt &&
-                            fixture.FuelDebits == 1 && fixture.FuelRequests == 1, "retry reuses the paid loadout without another debit");
+                        Check(BattlePreparation.FuelRequestId == null && fixture.FuelDebits == 0 && fixture.FuelRequests == 0,
+                            "retry searches without a debit");
                         Check(!retry.gameObject.activeSelf && EventSystem.current.currentSelectedGameObject == cancel.gameObject,
                             "pending search focuses Cancel");
                         cancel.onClick.Invoke();
@@ -247,6 +265,8 @@ namespace BattleCities.Editor
                         Check(!menu.IsMatchmaking && !session.MenuMatchmaking && !session.Lobby.Visible &&
                             EventSystem.current.currentSelectedGameObject == menu.CompeteButton.gameObject,
                             "cancel returns to Compete without opening the battle scene");
+                        Check(fixture.Fuel == 7 && fixture.FuelRequests == 0 && BattlePreparation.FuelRequestId == null,
+                            "waiting-room cancellation keeps the entire Fuel balance");
                     }
                     finally
                     {

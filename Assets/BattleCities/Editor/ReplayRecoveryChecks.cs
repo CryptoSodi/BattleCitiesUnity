@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.IO;
 using BattleCities.Core;
+using BattleCities.UI;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -15,13 +16,86 @@ namespace BattleCities.Tests
         static IEnumerator Response(Action action){action();yield break;}
         static void Drain(IEnumerator routine,Action<object> onYield=null)
         {
-            try {while(routine.MoveNext()){if(routine.Current is IEnumerator nested)Drain(nested,onYield);else onYield?.Invoke(routine.Current);}}
+            try {while(routine.MoveNext()){if(routine.Current is IEnumerator nested&&!(nested is WaitForSecondsRealtime))Drain(nested,onYield);else onYield?.Invoke(routine.Current);}}
             finally {(routine as IDisposable)?.Dispose();}
         }
         static JObject Player(string id="recovery-owner")=>new JObject { ["authenticated"]=true,
             ["player"]=new JObject { ["id"]=id,["provider"]="wallet" } };
         static ReplayArchive Archive(BattleReplay template)=>new ReplayArchive { replay=ReplayJson.Copy(template),
             apiUrl="https://replay-fixture.invalid",ownerId="recovery-owner",ownerProvider="wallet",sessionId="urs-"+Guid.NewGuid().ToString("N") };
+
+        static void CheckRankedRefresh(BattleReplayService service,BattleReplay template)
+        {
+            var archive=Archive(template);
+            archive.replay.id=Guid.NewGuid().ToString("N");
+            archive.rankedStart=true;archive.replayId="urp-refresh";
+            int posts=0,statusReads=0,notifications=0,sessions=0,rounds=0;
+            bool verified=false,approved=false;
+            service.EditorRequestOverride=(method,path,body,done)=>Response(()=>
+            {
+                if(path=="/api/player"){done(200,Player(),null);return;}
+                if(path=="/api/matches/submit")
+                {
+                    posts++;
+                    done(200,new JObject {["ok"]=true,["result"]=new JObject {["id"]="mtc-refresh"}},null);return;
+                }
+                Check(method=="GET"&&path=="/api/replays/unity/status?id=urp-refresh","Unexpected request during verification");
+                statusReads++;
+                if(statusReads==2)verified=true;
+                var item=new JObject {["id"]=archive.replayId,["sessionId"]=archive.sessionId,["matchId"]="mtc-refresh",
+                    ["rankedStart"]=true,["competitiveStatus"]=approved?"accepted":verified?"awaiting_review":"pending",
+                    ["dropsPaused"]=true,["earnedDrops"]=new JArray()};
+                done(200,new JObject {["ok"]=true,["item"]=item},null);
+            });
+
+            var host=new GameObject("Isolated home rankings fixture");host.SetActive(false);
+            var menu=host.AddComponent<MainMenuApiClient>();
+            menu.ConfigureAutomaticRefresh(false);menu.ConfigureGuestFallback(false);
+            menu.EditorStartRoutineOverride=routine=>Drain(routine);
+            menu.EditorRequestOverride=(method,path,body,done)=>Response(()=>
+            {
+                Check(method=="GET","Menu issued a write");
+                if(path=="/api/session"){sessions++;done(200,new JObject {["authenticated"]=false},null);return;}
+                var rows=new JArray();
+                if(path=="/api/leaderboard/rewards")
+                {
+                    // First response was already empty when the server verified the score.
+                    if(++rounds==1)service.Upload(archive);
+                    else if(verified)rows.Add(new JObject {["rank"]=1,["totalPoints"]=250,["matches"]=1});
+                    done(200,new JObject {["rows"]=rows,["nextRewardAt"]="2030-01-01T00:30:00Z"},null);return;
+                }
+                Check(path=="/api/rankings?scope=gaming","Unexpected home request");
+                done(200,new JObject {["rows"]=rows},null);
+            });
+            Action refresh=()=>{Check(verified,"Ranked refresh preceded verification");notifications++;menu.RefreshAfterBattle();};
+            BattleReplayService.ResultsChanged+=refresh;
+            try
+            {
+                host.SetActive(true);menu.RefreshNow();
+                Check(posts==1&&statusReads==2&&notifications==1,"New match did not refresh exactly once on verification");
+                Check(sessions==1&&rounds==2&&menu.LastRound.rows.Length==1&&menu.LastRound.rows[0].totalPoints==250,
+                    "Stale home request hid the verified score or repeated login");
+                archive=BattleReplayStore.Load(archive.replay.id);
+                Check(archive.NeedsRankedStatus,"Standings refresh closed prize review");
+                archive.retryAfterUtcTicks=0;service.Upload(archive);
+                Check(statusReads==3&&notifications==1&&rounds==2,"Unchanged prize review triggered another refresh");
+
+                verified=false;archive=Archive(template);archive.rankedStart=true;archive.replayId="urp-refresh";
+                archive.replay.id=Guid.NewGuid().ToString("N");
+                service.Upload(archive);
+                Check(statusReads==7&&posts==2&&notifications==1&&archive.NeedsRankedStatus,
+                    "Slow verification was not bounded or caused a duplicate submission");
+                archive.retryAfterUtcTicks=0;service.Upload(archive);
+                Check(statusReads==8&&posts==2&&notifications==1,"Recovery repeated the initial verification burst");
+
+                approved=verified=true;
+                archive=Archive(template);archive.rankedStart=true;archive.replayId="urp-refresh";
+                archive.replay.id=Guid.NewGuid().ToString("N");service.Upload(archive);
+                Check(statusReads==9&&posts==3&&notifications==2&&rounds==3&&archive.NeedsRankedStatus,
+                    "Direct approval did not update standings independently of paused rewards");
+            }
+            finally {BattleReplayService.ResultsChanged-=refresh;UnityEngine.Object.DestroyImmediate(host);}
+        }
 
         // Every request is intercepted; this check never signs in or sends real scores.
         [MenuItem("Battle Cities/Checks/Replay delivery recovery")]
@@ -180,7 +254,8 @@ namespace BattleCities.Tests
                 }
                 Check(BattleReplayStore.Load(pending.replay.id)?.HasPendingUpload==true,"Pruning deleted a replay with an outstanding score submission");
                 Check(BattleReplayStore.Load(expired.replay.id)?.uploadStopped==true,"Pruning deleted rejected local evidence");
-                Debug.Log("Replay recovery checks passed: pre-start transient recovery, durable score retry, backoff, account isolation, expired/offline capture protection and pending-score retention.");
+                CheckRankedRefresh(service,template);
+                Debug.Log("Replay recovery checks passed, including post-verification home rankings and pending-score retention.");
             }
             finally
             {

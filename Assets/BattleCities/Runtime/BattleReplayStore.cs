@@ -12,7 +12,7 @@ namespace BattleCities
     {
         public BattleReplay replay;
         public string apiUrl, ownerId, sessionId, replayId, matchId, uploadStatus="Local recording", verificationStatus="unverified";
-        public string ownerProvider, rankedLabel;
+        public string ownerProvider, rankedLabel, competitiveStatus;
         public int uploadAttempts;
         public long retryAfterUtcTicks;
         public bool uploadStopped, rankedStart, rankedComplete;

@@ -35,7 +35,7 @@ namespace BattleCities.Multiplayer
 
         // The same runner owns the queue and the battle. Never reconnect to a
         // different room when leaving the menu, or recreate a paid deployment.
-        public async Task<bool> FindMenuMatch()
+        public async Task<bool> FindMenuMatch(Func<Task<bool>> confirmFuel)
         {
             if (Busy || Online || MenuMatchmaking) return false;
             MenuMatchmaking = true;
@@ -56,7 +56,12 @@ namespace BattleCities.Multiplayer
                     else if (Time.realtimeSinceStartup >= seatDeadline) break;
                     if (seated && Match.OccupiedCount >= Match.RequiredPlayers)
                     {
+                        // Only commit the deployment once the room is full and no longer cancellable.
                         EnteringArena = true;
+                        var room = Match;
+                        if (!await confirmFuel() || !this || !Online || lostRoom || !room || Match != room ||
+                            !room.Object || !room.Object.IsValid || room.LocalSlot < 0 || room.Mode != SelectedMode ||
+                            room.OccupiedCount < room.RequiredPlayers) break;
                         var load = SceneManager.LoadSceneAsync("BattleCity");
                         while (this && !load.isDone) await Task.Yield();
 

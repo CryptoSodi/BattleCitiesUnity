@@ -917,7 +917,7 @@ namespace BattleCities.UI
         private void OnBattleResultsChanged()
         {
             if(!this||!apiClient||!Application.isPlaying)return;
-            apiClient.RefreshNow();
+            apiClient.RefreshAfterBattle();
             var ranking=GetComponent<RankingScreen>();if(ranking&&ranking.IsOpen)ranking.RefreshData();
         }
 

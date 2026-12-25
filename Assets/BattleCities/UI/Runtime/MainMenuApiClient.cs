@@ -136,6 +136,7 @@ namespace BattleCities.UI
         private Coroutine refreshRoutine;
         private Coroutine menuDataRoutine;
         private bool requestInFlight;
+        private bool standingsRefreshQueued;
         private bool guestLoginAttempted;
 
         private void Awake()
@@ -209,6 +210,12 @@ namespace BattleCities.UI
         {
             if (isActiveAndEnabled && !requestInFlight && !IsWalletLoginPending && !IsRestoringSession)
                 menuDataRoutine = StartMenuRefresh(RefreshMenuData());
+        }
+
+        public void RefreshAfterBattle()
+        {
+            if (requestInFlight) standingsRefreshQueued = true;
+            else RefreshNow();
         }
 
         public void ConnectWallet()
@@ -361,12 +368,26 @@ namespace BattleCities.UI
         private IEnumerator RefreshMenuData()
         {
             requestInFlight = true;
+            try
+            {
+                yield return LoadMenuPlayer();
+                // Verification can land while an older board response is in flight.
+                // Coalesce those notifications without repeating login or player requests.
+                do
+                {
+                    standingsRefreshQueued = false;
+                    yield return LoadRound();
+                    yield return LoadRankings();
+                } while (standingsRefreshQueued);
+            }
+            finally { requestInFlight = false; }
+        }
+
+        private IEnumerator LoadMenuPlayer()
+        {
             if (loginAsGuestWhenAnonymous && PlayerPrefs.GetString("battlecities.loginMode") == "guest")
             {
                 yield return CreateGuestSession();
-                yield return LoadRound();
-                yield return LoadRankings();
-                requestInFlight = false;
                 yield break;
             }
             NotifyStatus("CONNECTING", "Loading live Battle Cities data.");
@@ -400,10 +421,6 @@ namespace BattleCities.UI
                 IsWalletAuthenticated = false;
                 NotifyStatus("WALLET SESSION EXPIRED", "Please connect your wallet again.");
             }
-
-            yield return LoadRound();
-            yield return LoadRankings();
-            requestInFlight = false;
         }
 
         private IEnumerator CreateGuestSession()

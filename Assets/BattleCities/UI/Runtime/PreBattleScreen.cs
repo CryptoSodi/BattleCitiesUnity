@@ -1204,6 +1204,7 @@ namespace BattleCities.UI
         {rect.anchorMin=new Vector2(a.x,1-a.y-a.height);rect.anchorMax=new Vector2(a.x+a.width,1-a.y);rect.offsetMin=rect.offsetMax=Vector2.zero;}
         void OnDestroy()
         {
+            CancelMatchFuelCheck();
             if(api)api.PlayerLoaded-=OnLoadoutPlayer;if(loadoutGlass)Destroy(loadoutGlass);textStyles.Dispose();
             if(root)Destroy(root.gameObject);
             if(ownsFont&&font)Destroy(font);

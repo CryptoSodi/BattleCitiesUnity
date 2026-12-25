@@ -21,8 +21,17 @@ namespace BattleCities.UI
             SetHeroVisible(false, false);
             SetTankSelectorBackdrop(true);
             RefreshLayout();
-            if (await session.FindMenuMatch() || !this) return;
-            if (session && session.CancellingSearch) CloseMatchmaking();
+            if (await session.FindMenuMatch(() =>
+            {
+                UpdateMatchmaking(); // Lock the Cancel button before requesting Fuel.
+                return preBattle.ConfirmMatchFuel();
+            }) || !this) return;
+            if (!string.IsNullOrEmpty(preBattle.MatchFuelError))
+            {
+                CloseMatchmaking();
+                ShowDialog("FUEL NOT CONFIRMED", preBattle.MatchFuelError);
+            }
+            else if (session && session.CancellingSearch) CloseMatchmaking();
             else matchmaking.Render(Phase.Failed, 0, -1);
         }
 
