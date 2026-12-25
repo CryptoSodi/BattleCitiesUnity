@@ -163,7 +163,7 @@ namespace BattleCities.Multiplayer
             status.text=Session.Status+(connected&&match&&!match.Started?"\n"+(Session.QuickMatching?(match.RequiredPlayers==4?"The match starts when four players join.":"The match starts when two players join."):Session.IsHost?"Start when everyone has joined.":"Waiting for the host to start."):"");
             if(quick&&!ended)
             {
-                roster.text=match?MatchmakingScreen.ReadyText(match.OccupiedCount,match.RequiredPlayers,match.PilotMask):"SEARCHING FOR A MATCH";
+                roster.text=match?MatchmakingScreen.ReadyText(match.OccupiedCount,match.RequiredPlayers):"SEARCHING FOR A MATCH";
                 status.text=match&&match.OccupiedCount>=match.RequiredPlayers?"Match starting soon...":connected?(match&&match.RequiredPlayers==4?"Defend your eagle and destroy the opposing base.":"Waiting for another player to join..."):"Finding a match...";
             }
             else if(quick&&ended)status.text="Match complete.";

@@ -153,14 +153,7 @@ namespace BattleCities.UI
             }
         }
 
-        internal static string ReadyText(int ready, int capacity, int pilots)
-        {
-            int cpu = 0;
-            for (int slot = 0; slot < capacity; slot++)
-                if ((pilots & (1 << slot)) != 0) cpu++;
-            string summary = $"{ready} / {capacity} READY";
-            return cpu == 0 ? summary : $"{summary}  ({cpu} CPU)";
-        }
+        internal static string ReadyText(int ready, int capacity) => $"{ready} / {capacity} READY";
 
         public void Render(Phase phase, int mask, int local) => RenderRoom(phase, mask, local, 0, 0);
 
@@ -209,7 +202,7 @@ namespace BattleCities.UI
             firstOpen = ready;
             for (int i = 0; i < capacity; i++)
                 progress[i].color = i < ready ? new Color32(255,207,43,255) : new Color32(30,93,163,255);
-            count.text = error ? "Check your connection and try again." : ReadyText(ready, capacity, pilots & mask);
+            count.text = error ? "Check your connection and try again." : ReadyText(ready, capacity);
             hint.text = error ? "Loadout saved" :
                 phase == Phase.Entering ? "Preparing the arena..." : objective;
             retry.gameObject.SetActive(error);

@@ -12,6 +12,46 @@ namespace BattleCities.Multiplayer
     // Standalone editor check. No Photon connection, wallet, Fuel or API required.
     public static class CompetePilotChecks
     {
+        static void CheckPilotSteering(MapData map, Action<bool,string> check)
+        {
+            var sim = new BattleSimulation(map);
+            sim.ConfigureMultiplayer(BattleMode.TeamBattle);
+            for (int slot = 0; slot < 4; slot++) sim.SetParticipant(slot, true);
+            sim.BeginMatch();
+
+            // A rival one unit off the routing grid in a single-tank lane used
+            // to make the pilot reverse every time it recalculated the path.
+            var pilot = sim.Tanks.Single(t => t.Slot == 2);
+            var rival = sim.Tanks.Single(t => t.Slot == 3);
+            pilot.X = rival.X = 544;
+            pilot.Y = 520;
+            rival.Y = 319;
+            var commands = new Dictionary<int,Command>();
+            bool fired = false;
+            for (int tick = 0; tick < 210; tick++)
+            {
+                var input = sim.PilotCommand(2);
+                check(input.Move == null || input.Move == Facing.Up, "pilot reverses in a clear lane");
+                if (tick >= 90)
+                {
+                    check(input.Move == null && input.Aim == Facing.Up, "hold the firing lane");
+                    fired |= input.Fire;
+                }
+                input.Fire = false; // Keep the stationary target alive for the full check.
+                commands[2] = input;
+                sim.StepMultiplayer(commands);
+            }
+            check(fired && pilot.Y - rival.Y >= 64 && pilot.Y - rival.Y <= 88, "advance and engage the rival");
+            float stoppedAt = pilot.Y;
+            sim.SetParticipant(3, false);
+            for (int tick = 0; tick < 60; tick++)
+            {
+                commands[2] = sim.PilotCommand(2);
+                sim.StepMultiplayer(commands);
+            }
+            check(pilot.Y <= stoppedAt - 64, "resume advancing after a rival leaves");
+        }
+
         static void CheckSpawnRules(MapData map, Action<bool,string> check)
         {
             var idle = new Dictionary<int,Command>();
@@ -134,6 +174,7 @@ namespace BattleCities.Multiplayer
 
             var map = JsonConvert.DeserializeObject<MapData>(Resources.Load<TextAsset>("Maps/01-team").text);
             CheckSpawnRules(map, Check);
+            CheckPilotSteering(map, Check);
             var sim = new BattleSimulation(map);
             sim.ConfigureMultiplayer(BattleMode.TeamBattle);
             for (int slot = 0; slot < 4; slot++) sim.SetParticipant(slot, true);
