@@ -11,6 +11,8 @@ namespace BattleCities
     [Serializable] public sealed class ReplayArchive
     {
         public BattleReplay replay;
+        [JsonProperty(NullValueHandling=NullValueHandling.Ignore)] public CompeteEntry compete;
+        [JsonProperty(NullValueHandling=NullValueHandling.Ignore)] public List<int[]> competeFrames;
         public string apiUrl, ownerId, sessionId, replayId, matchId, uploadStatus="Local recording", verificationStatus="unverified";
         public string ownerProvider, rankedLabel, competitiveStatus;
         public int uploadAttempts;
@@ -19,7 +21,9 @@ namespace BattleCities
         [JsonIgnore] public string fuelRequestId, previousSessionId;
         [JsonIgnore] public bool NeedsRankedStatus=>rankedStart&&!rankedComplete&&NeedsMatchSubmission&&!string.IsNullOrEmpty(matchId);
         [JsonIgnore] public bool NeedsMatchSubmission=>replay!=null&&replay.mode=="single"&&replay.completion=="completed"&&!replay.debugUsed;
-        [JsonIgnore] public bool HasPendingUpload=>replay!=null&&!string.IsNullOrEmpty(sessionId)&&!string.IsNullOrEmpty(ownerId)&&
+        [JsonIgnore] public bool HasPendingUpload=>compete!=null
+            ? replay!=null&&!uploadStopped&&string.IsNullOrEmpty(matchId)&&!string.IsNullOrEmpty(ownerId)
+            : replay!=null&&!string.IsNullOrEmpty(sessionId)&&!string.IsNullOrEmpty(ownerId)&&
             (NeedsRankedStatus||string.IsNullOrEmpty(replayId)||(NeedsMatchSubmission&&string.IsNullOrEmpty(matchId)));
     }
     public static class BattleReplayStore
@@ -73,7 +77,7 @@ namespace BattleCities
         }
         public static ReplayArchive Parse(string json)
         {
-            if(System.Text.Encoding.UTF8.GetByteCount(json)>BattleReplay.MaxBytes+16384)throw new FormatException("Replay archive too large.");
+            if(System.Text.Encoding.UTF8.GetByteCount(json)>BattleReplay.MaxBytes+512*1024)throw new FormatException("Replay archive too large.");
             var archive=JsonConvert.DeserializeObject<ReplayArchive>(json,ReplayJson.Settings);
             ReplayJson.Validate(archive?.replay);return archive;
         }

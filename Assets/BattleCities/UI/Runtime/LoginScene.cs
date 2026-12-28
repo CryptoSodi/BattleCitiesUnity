@@ -136,7 +136,22 @@ namespace BattleCities.UI
             ScreenContent.BindAuthored(screenRoot,"login");
             RemoteScreenView.Bind("login",screenRoot);
             ShowDefaultStatus();
+            var adminReplay = AdminReplayLaunch.Incoming(Application.absoluteURL);
+            if (apiClient && !string.IsNullOrEmpty(adminReplay))
+            {
+                StartCoroutine(OpenAdminReplay(adminReplay));
+                return;
+            }
             if(apiClient)StartCoroutine(RestoreSignIn());else{restoringSession=false;SetButtons(true);ShowSignIn();}
+        }
+        private System.Collections.IEnumerator OpenAdminReplay(string id)
+        {
+            SetStatus("LOADING REPLAY...");
+            bool ready=false; string message=null;
+            yield return AdminReplayLaunch.Load(apiClient,id,(ok,error)=>{ready=ok;message=error;});
+            if (!this || !isActiveAndEnabled) yield break;
+            if (ready) { EnterGame(); yield break; }
+            restoringSession=false; SetButtons(true); ShowSignIn(); SetStatus(message);
         }
         private System.Collections.IEnumerator RestoreSignIn()
         {

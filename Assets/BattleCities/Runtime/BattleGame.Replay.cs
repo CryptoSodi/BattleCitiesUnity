@@ -132,6 +132,7 @@ namespace BattleCities
             replayRecorder?.BeforeStep(command,online);
             if(online!=null)Simulation.StepMultiplayer(online);else Simulation.Step(command);
             replayRecorder?.AfterStep();
+            if(online!=null && replayRecorder!=null && !replaySaved)CaptureCompeteFrame();
             if(replayRecorder!=null&&replayRecorder.Finished)SaveRecording();
         }
         public void StepOnlineRecorded(IReadOnlyDictionary<int,Command> commands)=>StepRecorded(default,commands);
@@ -150,7 +151,7 @@ namespace BattleCities
                 if(replayRecorder.Error!=null)throw new InvalidOperationException(replayRecorder.Error);
                 BattleScoreCache.Record(replayArchive);
                 BattleReplayStore.Save(replayArchive);ReplayStatus=replayRecorder.Data.completion=="truncated"?"Recording limit reached; partial replay saved":"Replay saved";
-                if(!string.IsNullOrEmpty(replayArchive.sessionId))BattleReplayService.Instance.Upload(replayArchive);
+                if(replayArchive.compete!=null||!string.IsNullOrEmpty(replayArchive.sessionId))BattleReplayService.Instance.Upload(replayArchive);
             }
             catch(Exception e){ReplayStatus="Replay could not be saved: "+e.Message;Debug.LogWarning(ReplayStatus);}
         }

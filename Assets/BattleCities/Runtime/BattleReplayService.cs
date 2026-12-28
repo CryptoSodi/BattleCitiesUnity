@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 namespace BattleCities
 {
     // Lives across scene changes so leaving a finished match does not abort its upload.
-    public sealed class BattleReplayService : MonoBehaviour
+    public sealed partial class BattleReplayService : MonoBehaviour
     {
         private static BattleReplayService instance;
         public static BattleReplayService Instance
@@ -213,6 +213,11 @@ namespace BattleCities
                 {archive.uploadStatus=status==200||status==401?"Saved locally; sign in to the recording account to upload":"Saved locally; "+Failure(status,failure,"Player session unavailable")+"; retry scheduled";yield break;}
                 if((string)player["player"]?["id"]!=archive.ownerId)
                 {archive.uploadStatus="Saved locally; sign in to the recording account to upload";yield break;}
+                if(archive.compete!=null)
+                {
+                    yield return SubmitCompete(api,archive);
+                    yield break;
+                }
                 if(string.IsNullOrEmpty(archive.replayId))
                 {
                     var body=new JObject { ["sessionId"]=archive.sessionId,["replay"]=JObject.Parse(ReplayJson.Write(archive.replay)) };

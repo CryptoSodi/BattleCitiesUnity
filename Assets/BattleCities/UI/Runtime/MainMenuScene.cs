@@ -339,6 +339,20 @@ namespace BattleCities.UI
             }
             if(BattlePreparation.TryTakeRestart(out int restartTier,out int restartStage))
             {EnsureApiClient();EnsurePreBattle();preBattle.OpenRestart(restartTier,restartStage);return;}
+            if (AdminReplayLaunch.Take(out var adminReplay, out var replayPlayer))
+            {
+                try
+                {
+                    OpenPlayerProfile(ProfileLinks.ValidPlayerId(replayPlayer) ? replayPlayer : "ply-replay-viewer");
+                    profileScreen.ShowReplay(adminReplay);
+                }
+                catch (Exception error)
+                {
+                    Debug.LogWarning("Admin replay could not be opened: " + error.Message);
+                    ShowDialog("REPLAY UNAVAILABLE", "This recording could not be opened. Please try again.");
+                }
+                return;
+            }
             string incomingProfile=ProfileLinks.IncomingPlayer();
             if(!string.IsNullOrEmpty(incomingProfile))OpenPlayerProfile(incomingProfile);
             else if(IsPlayerProfileOpen){EnsurePlayerProfile();profileScreen.Resume();}

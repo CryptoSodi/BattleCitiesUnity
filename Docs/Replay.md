@@ -16,6 +16,8 @@ The lightweight `Resources/TvReplayRig.prefab` contains only the authored `Battl
 
 `Application.persistentDataPath/Replays/<id>.json` holds an archive containing the replay and upload state. WebGL flushes the persistent filesystem to IndexedDB. The newest 20 local archives are retained; unsubmitted server-session evidence is not automatically pruned. Test archives use an editor-only directory override, not the player's saved recordings.
 
+For quick-match 2v2, each participant registers their own Fuel-backed seat. The host sends the first completed round and half-second review samples. An unchanged retry retains the original match ID. In-room rematches without a new entry and interrupted host migrations stay unranked. The API computes provisional points and requires admin review before prize eligibility. The verifier accepts the admin recording download and compares each sample and the final enemy player kills with the replayed simulation.
+
 Each stage/round has its own recording. Finishing, restarting, changing stage, or leaving the scene finalizes it. Aborted recordings remain viewable. The maximum is 108,000 ticks (30 minutes), 10,000 input changes, 4,096 external events, or 2 MiB of serialized replay data. Hitting a recording limit marks partial evidence as truncated; incomplete evidence is never submitted as a completed competitive result. An abrupt process crash before finalization can lose the current recording.
 
 The versioned `battlecities-unity-input-v1` format stores:
@@ -64,7 +66,7 @@ dotnet run --project Tools/ReplayVerifier -- path/to/replay-or-archive.json
 dotnet publish Tools/ReplayVerifier -c Release
 ```
 
-It uses .NET 9 and the existing Unity Newtonsoft.Json package when available; an independent checkout restores Newtonsoft.Json 13.0.3. Exit code 0 means all checkpoints and the result reproduced, 1 means malformed/diverged evidence, and 2 means incorrect command arguments. Output is JSON with `reproduced`, `result`, `simulationVersion`, and `competitiveApproval:false`.
+It uses .NET 10 and the existing Unity Newtonsoft.Json package when available; an independent checkout restores Newtonsoft.Json 13.0.3. Exit code 0 means all checkpoints and the result reproduced, 1 means malformed/diverged evidence, and 2 means incorrect command arguments. Output is JSON with `reproduced`, `result`, `simulationVersion`, and `competitiveApproval:false`.
 
 Integrate a deployed trusted worker with the API's internal `unityReplayStore.recordReproduction` using the stored payload hash. Apply an execution timeout and run only the pinned verifier/content version. Approval must independently establish approved map/config, session validity and event authority; neither uploads nor this standalone CLI grant rewards. Physical Android/IL2CPP/WebGL runtime portability still needs device/browser verification before production rollout.
 

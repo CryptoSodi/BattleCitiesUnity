@@ -97,6 +97,54 @@ namespace BattleCities.Tests
             finally {BattleReplayService.ResultsChanged-=refresh;UnityEngine.Object.DestroyImmediate(host);}
         }
 
+        static void CheckCompete(BattleReplayService service, BattleReplay template)
+        {
+            // Transport fixture. The deterministic full-match fixture lives in Tools/ReplayVerifier.
+            var archive=Archive(template);
+            archive.sessionId=null;
+            archive.replay.id=Guid.NewGuid().ToString("N");
+            archive.replay.mode="2v2";
+            archive.replay.config.rosterOnly2v2=true;
+            archive.replay.configHash=ReplayJson.Hash(archive.replay.config);
+            archive.compete=new CompeteEntry {run=Guid.NewGuid().ToString("N"),expectedPlayerId=archive.ownerId,
+                host=true,mask=14,slot=0,receipt=Guid.NewGuid().ToString("D"),stage=1,build="test"};
+            archive.competeFrames=new System.Collections.Generic.List<int[]> { new int[18] };
+            string run=archive.compete.run, current=archive.ownerId;
+            int finished=0,joins=0,notifications=0;
+            Action notify=()=>notifications++;
+            BattleReplayService.ResultsChanged+=notify;
+            try
+            {
+                service.EditorRequestOverride=(method,path,body,done)=>Response(()=>
+                {
+                    if(path=="/api/player"){done(200,Player(current),null);return;}
+                    Check(method=="POST"&&path=="/api/compete/results","Compete submitted a Solo result");
+                    Check((string)body["run"]==run && (string)body["expectedPlayerId"]==archive.ownerId,"Compete changed identity");
+                    if((string)body["action"]=="join")
+                    {
+                        joins++;
+                        Check((string)body["receipt"]==archive.compete.receipt,"Registration lost the Fuel receipt");
+                        done(200,new JObject {["ok"]=true,["status"]="open"},null);
+                        return;
+                    }
+                    Check((string)body["action"]=="finish"&&(string)body["replay"]?["id"]==archive.replay.id&&
+                        body["frames"] is JArray&&body["points"]==null,"Compete recording was missing or client assigned points");
+                    if(++finished==1){done(425,null,"Waiting for the other player");return;}
+                    done(200,new JObject{["ok"]=true,["status"]="pending"},null);
+                });
+                service.Upload(archive);
+                Check(finished==1&&archive.HasPendingUpload&&notifications==0,"Transient result lost before retry");
+                archive=BattleReplayStore.Load(archive.replay.id);
+                Check(archive?.compete?.run==run && archive.HasPendingUpload,"Compete recording not retained");
+                current="other";archive.retryAfterUtcTicks=0;service.Upload(archive);
+                Check(joins==1&&finished==1,"Wrong wallet submitted the result");
+                current=archive.ownerId;archive.retryAfterUtcTicks=0;service.Upload(archive);service.Upload(archive);
+                Check(joins==2&&finished==2&&!archive.HasPendingUpload&&archive.matchId==run&&notifications==1,
+                    "Compete retry failed or repeated leaderboard refresh");
+            }
+            finally {BattleReplayService.ResultsChanged-=notify;}
+        }
+
         // Every request is intercepted; this check never signs in or sends real scores.
         [MenuItem("Battle Cities/Checks/Replay delivery recovery")]
         public static void Run()
@@ -255,7 +303,8 @@ namespace BattleCities.Tests
                 Check(BattleReplayStore.Load(pending.replay.id)?.HasPendingUpload==true,"Pruning deleted a replay with an outstanding score submission");
                 Check(BattleReplayStore.Load(expired.replay.id)?.uploadStopped==true,"Pruning deleted rejected local evidence");
                 CheckRankedRefresh(service,template);
-                Debug.Log("Replay recovery checks passed, including post-verification home rankings and pending-score retention.");
+                CheckCompete(service,template);
+                Debug.Log("Replay recovery checks passed, including Compete retries, account changes, home rankings and pending-score retention.");
             }
             finally
             {

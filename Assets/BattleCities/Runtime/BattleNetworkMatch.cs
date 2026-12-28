@@ -208,6 +208,7 @@ namespace BattleCities.Multiplayer
                 if(OccupiedCount>=RequiredPlayers)
                 {
                     Simulation.BeginMatch();
+                    BeginCompete();
                     if (Runner.SessionInfo.IsValid) { Runner.SessionInfo.IsOpen=true;Runner.SessionInfo.IsVisible=false; }
                 }
             }
@@ -256,6 +257,7 @@ namespace BattleCities.Multiplayer
         public override void Render()
         {
             if(!BindGame()||Object.HasStateAuthority||!HasChunks)return;
+            ObserveCompete();
             // Also apply lobby membership while the simulation clock is stopped.
             if(appliedTick==StateTick&&Started)return;
             var frame=new BattleFrame{Flags=Enumerable.Range(0,2).Select(i=>Flags[i].ToState()).ToArray(),FlagScores=Enumerable.Range(0,2).Select(i=>FlagScores[i]).ToArray(),Tick=StateTick,Score=Score,SpawnedEnemies=SpawnedEnemies,WinnerSlot=Winner,Started=Started,Won=Won,Lost=Lost,BaseAlive=BaseAlive,RivalBaseAlive=RivalBaseAlive,
